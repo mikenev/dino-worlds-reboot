@@ -1,0 +1,121 @@
+using System;
+using System.IO;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+using DinoWorlds.Game;
+
+namespace DinoWorlds.EditorTools
+{
+    /// <summary>Generates the M1 scene/material from code and builds WebGL. Batchmode: -executeMethod DinoWorlds.EditorTools.BuildWeb.Build</summary>
+    public static class BuildWeb
+    {
+        public const string ScenePath = "Assets/DinoWorlds/Scenes/Main.unity";
+        public const string MaterialPath = "Assets/DinoWorlds/Materials/ToyBase.mat";
+        public const string DefaultOut = "/workspace/dino-worlds-reboot-build/webgl-m1";
+
+        [MenuItem("Dino Worlds/Regenerate Main Scene")]
+        public static void GenerateScene()
+        {
+            Directory.CreateDirectory("Assets/DinoWorlds/Materials");
+            Directory.CreateDirectory("Assets/DinoWorlds/Scenes");
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(MaterialPath);
+            if (mat == null)
+            {
+                mat = new Material(Shader.Find("Standard")) { name = "ToyBase", color = Color.white };
+                mat.SetFloat("_Glossiness", 0.42f);
+                mat.SetFloat("_Metallic", 0f);
+                AssetDatabase.CreateAsset(mat, MaterialPath);
+            }
+
+            // M1 uses the built-in (legacy) Input Manager for desktop mouse/keyboard.
+            var ps = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset");
+            if (ps != null && ps.Length > 0)
+            {
+                var so = new SerializedObject(ps[0]);
+                var prop = so.FindProperty("activeInputHandler");
+                if (prop != null && prop.intValue != 0) { prop.intValue = 0; so.ApplyModifiedProperties(); }
+            }
+
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
+            var cam = camGo.AddComponent<Camera>();
+            cam.fieldOfView = 40f;
+            cam.nearClipPlane = 0.3f; cam.farClipPlane = 200f;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.13f, 0.45f, 0.72f);
+            camGo.AddComponent<CameraRig>().Apply();
+
+            var sunGo = new GameObject("Sun");
+            var sun = sunGo.AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.intensity = 1.15f;
+            sun.color = new Color(1f, 0.96f, 0.88f);
+            sun.shadows = LightShadows.Soft;
+            sun.shadowStrength = 0.55f;
+            sunGo.transform.rotation = Quaternion.Euler(52f, -35f, 0f);
+
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.78f, 0.84f, 0.95f);
+            RenderSettings.ambientEquatorColor = new Color(0.62f, 0.66f, 0.70f);
+            RenderSettings.ambientGroundColor = new Color(0.42f, 0.40f, 0.36f);
+            RenderSettings.skybox = null;
+            RenderSettings.fog = false;
+
+            var root = new GameObject("Game");
+            var gc = root.AddComponent<GameController>();
+            gc.BaseMaterial = mat;
+            gc.Sun = sun;
+
+            EditorSceneManager.SaveScene(scene, ScenePath);
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+            AssetDatabase.SaveAssets();
+            Debug.Log("DW: scene generated at " + ScenePath);
+        }
+
+        public static void Build()
+        {
+            try
+            {
+                GenerateScene();
+                PlayerSettings.productName = "Dino Worlds";
+                PlayerSettings.companyName = "mikenev";
+                PlayerSettings.defaultWebScreenWidth = 1280;
+                PlayerSettings.defaultWebScreenHeight = 720;
+                PlayerSettings.runInBackground = true;
+                PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Disabled;
+                PlayerSettings.WebGL.decompressionFallback = false;
+                PlayerSettings.WebGL.dataCaching = false;
+                PlayerSettings.WebGL.exceptionSupport = WebGLExceptionSupport.ExplicitlyThrownExceptionsOnly;
+                PlayerSettings.SplashScreen.show = false;
+                string outDir = Environment.GetEnvironmentVariable("DW_BUILD_OUT");
+                if (string.IsNullOrEmpty(outDir)) outDir = DefaultOut;
+                Directory.CreateDirectory(outDir);
+                var opts = new BuildPlayerOptions
+                {
+                    scenes = new[] { ScenePath },
+                    locationPathName = outDir,
+                    target = BuildTarget.WebGL,
+                    options = BuildOptions.None,
+                };
+                var report = BuildPipeline.BuildPlayer(opts);
+                Debug.Log("DW: build result " + report.summary.result + " size=" + report.summary.totalSize + " errors=" + report.summary.totalErrors + " -> " + outDir);
+                EditorApplication.Exit(report.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+                EditorApplication.Exit(2);
+            }
+        }
+
+        /// <summary>Batchmode: regenerate the scene only (used before committing).</summary>
+        public static void GenerateOnly()
+        {
+            GenerateScene();
+            EditorApplication.Exit(0);
+        }
+    }
+}
