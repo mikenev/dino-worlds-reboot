@@ -45,6 +45,18 @@ namespace DinoWorlds.Sim
             return true;
         }
 
+        /// <summary>Remove the last dino of the given kind from a craft (the tray's minus button).</summary>
+        public bool TryRemoveKind(int craft, DinoKind kind)
+        {
+            if (craft < 0 || craft >= Crafts.Count) return false;
+            var load = Crafts[craft].Load;
+            for (int i = load.Count - 1; i >= 0; i--)
+                if (load[i] == kind) { load.RemoveAt(i); return true; }
+            return false;
+        }
+
+        public int Count(DinoKind kind) { int n = 0; foreach (var c in Crafts) foreach (var k in c.Load) if (k == kind) n++; return n; }
+
         public bool TryRemoveCraft(int craft)
         {
             if (craft < 0 || craft >= Crafts.Count) return false;
@@ -366,7 +378,6 @@ namespace DinoWorlds.Sim
                         if (unit.SegProg >= len2) unit.SegProg = len2 - 1;
                         unit.X = nx + (int)((long)(n2x - nx) * unit.SegProg / len2);
                         unit.Y = ny + (int)((long)(n2y - ny) * unit.SegProg / len2);
-                        unit.Tile = next;
                         return;
                     }
                     unit.X = nx; unit.Y = ny;

@@ -13,6 +13,8 @@ namespace DinoWorlds.EditorTools
     {
         public const string ScenePath = "Assets/DinoWorlds/Scenes/Main.unity";
         public const string MaterialPath = "Assets/DinoWorlds/Materials/ToyBase.mat";
+        const string Art = "Assets/DinoWorlds/Art/";
+        const string Audio = "Assets/DinoWorlds/Audio/";
         public const string DefaultOut = "/workspace/dino-worlds-reboot-build/webgl-m1";
 
         [MenuItem("Dino Worlds/Regenerate Main Scene")]
@@ -42,10 +44,11 @@ namespace DinoWorlds.EditorTools
 
             var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
             var cam = camGo.AddComponent<Camera>();
-            cam.fieldOfView = 40f;
             cam.nearClipPlane = 0.3f; cam.farClipPlane = 200f;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.13f, 0.45f, 0.72f);
+            camGo.AddComponent<AudioListener>();
+            CameraRig.SetupLens(cam);
             camGo.AddComponent<CameraRig>().Apply();
 
             var sunGo = new GameObject("Sun");
@@ -68,6 +71,19 @@ namespace DinoWorlds.EditorTools
             var gc = root.AddComponent<GameController>();
             gc.BaseMaterial = mat;
             gc.Sun = sun;
+            // Art Dev's Checkpoint 2 sample pack and Audio Dev's samples (approved for the reboot)
+            gc.RaptorModel = AssetDatabase.LoadAssetAtPath<GameObject>(Art + "Models/DW_Velociraptor.fbx");
+            gc.AnkyloModel = AssetDatabase.LoadAssetAtPath<GameObject>(Art + "Models/DW_Ankylosaurus.fbx");
+            gc.RaptorCard = AssetDatabase.LoadAssetAtPath<Texture2D>(Art + "UI/Card_Velociraptor.png");
+            gc.AnkyloCard = AssetDatabase.LoadAssetAtPath<Texture2D>(Art + "UI/Card_Ankylosaurus.png");
+            gc.TitleFont = AssetDatabase.LoadAssetAtPath<Font>("Assets/DinoWorlds/Fonts/LuckiestGuy/LuckiestGuy-Regular.ttf");
+            gc.BodyFont = AssetDatabase.LoadAssetAtPath<Font>("Assets/DinoWorlds/Fonts/Baloo2/Baloo2-wght.ttf");
+            gc.Music = AssetDatabase.LoadAssetAtPath<AudioClip>(Audio + "home_roost_loop.ogg");
+            gc.CraftSplash = AssetDatabase.LoadAssetAtPath<AudioClip>(Audio + "craft_splash.ogg");
+            gc.RaptorChirp = AssetDatabase.LoadAssetAtPath<AudioClip>(Audio + "raptor_chirp.ogg");
+            gc.TowerPeck = AssetDatabase.LoadAssetAtPath<AudioClip>(Audio + "tower_peck.ogg");
+            foreach (var pair in new UnityEngine.Object[] { gc.RaptorModel, gc.AnkyloModel, gc.RaptorCard, gc.AnkyloCard, gc.TitleFont, gc.BodyFont, gc.Music, gc.CraftSplash, gc.RaptorChirp, gc.TowerPeck })
+                if (pair == null) Debug.LogWarning("DW: a sample-pack asset failed to load; the game falls back to placeholders for it");
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };

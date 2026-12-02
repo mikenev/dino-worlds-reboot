@@ -2,14 +2,18 @@ using UnityEngine;
 
 namespace DinoWorlds.Game
 {
-    /// <summary>Fixed elevated camera: pitch and yaw are locked; only pan (XZ) and zoom (distance).</summary>
+    /// <summary>
+    /// Fixed elevated camera matching Art Dev's style frame: rotation (52, 0, 0), position = target + (0, 29.94, -23.40)
+    /// (38 m), 35 mm lens on a 36 mm-wide sensor. Pitch and yaw are locked; only pan (target XZ) and zoom (distance).
+    /// </summary>
     [RequireComponent(typeof(Camera))]
     public sealed class CameraRig : MonoBehaviour
     {
-        public const float Pitch = 55f;
+        public const float Pitch = 52f;
+        public const float FocalLength = 35f;
         public Vector3 Focus = new Vector3(16, 0, 11);
-        public float Distance = 26f;
-        public float MinDistance = 9f, MaxDistance = 34f;
+        public float Distance = 38f;
+        public float MinDistance = 14f, MaxDistance = 48f;
         public Rect PanBounds = new Rect(2, 0, 28, 22);
         public float KeyPanSpeed = 14f;
 
@@ -24,7 +28,8 @@ namespace DinoWorlds.Game
             if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) pan.x += 1;
             if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow)) pan.z += 1;
             if (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow)) pan.z -= 1;
-            float zoomFactor = Distance / 26f;
+            float zoomFactor = Distance / 38f;
+            if (pan.sqrMagnitude > 1f) pan.Normalize();
             Focus += pan * KeyPanSpeed * zoomFactor * dt;
 
             bool dragBtn = Input.GetMouseButton(1) || Input.GetMouseButton(2);
@@ -51,6 +56,18 @@ namespace DinoWorlds.Game
             Focus.y = 0;
             Apply();
         }
+
+        /// <summary>35 mm lens, 36 mm sensor width, horizontal gate fit: 54.4 deg horizontal FOV (32.3 deg vertical at 16:9).</summary>
+        public static void SetupLens(Camera cam)
+        {
+            cam.usePhysicalProperties = true;
+            cam.sensorSize = new Vector2(36f, 20.25f);
+            cam.gateFit = Camera.GateFitMode.Horizontal;
+            cam.focalLength = FocalLength;
+            cam.lensShift = Vector2.zero;
+        }
+
+        void Awake() { SetupLens(GetComponent<Camera>()); }
 
         public void Apply()
         {

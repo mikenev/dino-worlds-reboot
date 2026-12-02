@@ -7,11 +7,14 @@ import fs from 'fs';
 const base = process.argv[2] || 'http://localhost:8811/';
 const shots = process.argv[3] || '/workspace/dino-worlds-reboot-previews';
 fs.mkdirSync(shots, { recursive: true });
+const grab = (s, re) => { const m = s && s.match(re); return m ? m[1] : null; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' - ' + detail : ''}`); };
 
-const browser = await puppeteer.launch({
+let browser;
+process.on('unhandledRejection', async (e) => { console.log('FAIL script error: ' + e); try { await browser?.close(); } catch {} process.exit(1); });
+browser = await puppeteer.launch({
   executablePath: '/usr/bin/google-chrome', headless: 'new',
   args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--window-size=1280,720'],
   defaultViewport: { width: 1280, height: 720 },
@@ -62,6 +65,7 @@ async function canvasBox(page) {
   const box = await canvasBox(ctx.page);
   await ctx.page.mouse.click(box.x + box.w * 0.5, box.y + 8); // focus canvas (open sea)
   for (const s of [4, 5, 6, 3]) {
+    if (!slots[s]) { check(`slot ${s} position logged`, false); continue; }
     const [fx, fy] = slots[s];
     await ctx.page.mouse.click(box.x + fx * box.w, box.y + fy * box.h);
     await sleep(300);
@@ -76,7 +80,7 @@ async function canvasBox(page) {
   await ctx.page.screenshot({ path: `${shots}/m1-mid-battle.png` });
   const res = await waitLog(ctx, /DW:RESULT/, 240000);
   check('strong deployment wins', !!res && /outcome=Win/.test(res), res || 'no result');
-  const secs = res ? parseFloat(res.match(/seconds=([\d.]+)/)[1]) : 0;
+  const secs = parseFloat(grab(res, /seconds=([\d.]+)/) || '0');
   check('raid length is 2-4 minutes of sim time', secs >= 120 && secs <= 240, secs + 's');
   check('UI-built plan equals the Strong preset', !!res && /plan=slot4:AVV slot5:AVV slot6:AVV slot3:AVV/.test(res), res || '');
   await sleep(1500);
@@ -85,11 +89,11 @@ async function canvasBox(page) {
   await ctx.page.keyboard.press('KeyR');
   await sleep(1500);
   check('R retries back to deployment', ctx.logs.filter((l) => l === 'DW:PHASE Deploy').length > before);
-  const fps = ctx.logs.filter((l) => /DW:TICK/.test(l)).map((l) => +l.match(/fps=(\d+)/)[1]);
+  const fps = ctx.logs.filter((l) => /DW:TICK/.test(l)).map((l) => +(grab(l, /fps=(\d+)/) || 0));
   console.log('fps samples (swiftshader, informational):', fps.join(','));
   check('qa run: no console errors', ctx.errors.length === 0, ctx.errors.slice(0, 5).join(' | '));
   fs.writeFileSync(`${shots}/m1-win-run.log`, ctx.logs.join('\n'));
-  globalThis.winHash = res && res.match(/hash=(\w+)/)[1];
+  globalThis.winHash = grab(res, /hash=(\w+)/);
   await ctx.page.close();
 }
 
@@ -97,8 +101,9 @@ async function canvasBox(page) {
 {
   const ctx = await open('?qa&preset=strong&autostart=1&scenery=99&speed=20');
   const res = await waitLog(ctx, /DW:RESULT/, 240000);
-  const h = res && res.match(/hash=(\w+)/)[1];
+  const h = grab(res, /hash=(\w+)/);
   check('browser determinism: same plan, other scenery/speed -> same hash', !!h && h === globalThis.winHash, `${h} vs ${globalThis.winHash}`);
+  check('determinism run: no console errors', ctx.errors.length === 0, ctx.errors.slice(0, 5).join(' | '));
   await ctx.page.close();
 }
 {

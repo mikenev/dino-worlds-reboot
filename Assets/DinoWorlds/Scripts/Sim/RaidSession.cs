@@ -15,7 +15,7 @@ namespace DinoWorlds.Sim
         public Deployment Plan { get; private set; }
         public Battle Battle { get; private set; }
         public int Attempts { get; private set; }
-        public int SelectedCraft = -1;
+        public int SelectedCraft { get; private set; } = -1;
 
         public RaidSession(IsleLayout isle)
         {
@@ -39,6 +39,14 @@ namespace DinoWorlds.Sim
 
         public bool AddDino(DinoKind kind) { return Phase == RaidPhase.Deploy && Plan.TryAddDino(SelectedCraft, kind); }
         public bool RemoveDino() { return Phase == RaidPhase.Deploy && Plan.TryRemoveLastDino(SelectedCraft); }
+        public bool RemoveDino(DinoKind kind) { return Phase == RaidPhase.Deploy && Plan.TryRemoveKind(SelectedCraft, kind); }
+
+        public bool SelectCraft(int craft)
+        {
+            if (Phase != RaidPhase.Deploy || craft < 0 || craft >= Plan.Crafts.Count) return false;
+            SelectedCraft = craft;
+            return true;
+        }
 
         public bool RemoveSelectedCraft()
         {

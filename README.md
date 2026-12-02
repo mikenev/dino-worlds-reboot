@@ -12,8 +12,7 @@ Engine: **Unity 6000.3.26f1**, WebGL target, built-in render pipeline, legacy In
 - **Defenses:** a 2x2 **Roost Heart** (destroy it to win), 6 **Peck Towers** (they peck the nearest dino in range),
   and **Spike Hedges** (walls that paths go around; dinos that chew through them get pricked).
 - **Units:** **Velociraptor** (lime: fast and fragile, claws the nearest building) and **Ankylosaurus**
-  (slate: slow and tough, goes for the nearest Peck Tower first). They are placeholder toy primitives
-  until Art Dev's pack lands.
+  (slate: slow and tough, goes for the nearest Peck Tower first). Both use Art Dev's Checkpoint 2 meshes.
 - **Deployment:** click a glowing shore ring to beach a landing craft (up to 4 craft, 3 dinos each, 12 total). Then press **Start**.
 - **Autonomous battle:** there are no orders after Start. Esc only pauses.
 - **Result:** you win when the Roost Heart falls. You lose when every dino is down, or when the 4:00 raid clock runs out.
@@ -46,7 +45,33 @@ The view runs the sim from a frame-time accumulator. Frame rate only changes how
 | Pause (battle) | Esc or P |
 | Retry (result) | R, Space or **RETRY** |
 
-The camera is a fixed elevated view at a 55° pitch with no yaw or orbit. You can only pan and zoom it.
+The camera matches Art Dev's style frame:
+- rotation (52, 0, 0)
+- position = target + (0, 29.94, -23.40), so 38 m back
+- a 35 mm physical lens on a 36 mm sensor
+
+There is no yaw or orbit. Pan moves the target and zoom changes the distance (14–48 m).
+
+## Assets (reboot sample pack, approved at Checkpoint 2)
+
+| What | Source | Where |
+|---|---|---|
+| Velociraptor and Ankylosaurus meshes (static FBX, metre scale, face +Z) | Art Dev | `Assets/DinoWorlds/Art/Models/` |
+| Tray card art (crops of the 3/4 turnaround renders) | Art Dev | `Assets/DinoWorlds/Art/UI/` |
+| Look and tray layout | Art Dev's `DW_Isle_StyleFrame.png` and `DW_DeployTray_UIMock.png` | Rebuilt in code (`IsleView.cs`, `GameController.cs`) |
+| `home_roost_loop.ogg`, `craft_splash.ogg`, `raptor_chirp.ogg`, `tower_peck.ogg` | Audio Dev (original) | `Assets/DinoWorlds/Audio/` |
+| Luckiest Guy (headings) | Astigmatic, Google Fonts, **Apache License 2.0** | `Assets/DinoWorlds/Fonts/LuckiestGuy/` (+ `LICENSE.txt`) |
+| Baloo 2 (body) | Ek Type, Google Fonts, **SIL OFL 1.1** | `Assets/DinoWorlds/Fonts/Baloo2/` (+ `OFL.txt`) |
+
+**How they're used:**
+- The meshes are scaled to fit the 1 m tile grid: the raptor at 0.5 and the ankylosaur at 0.42. They're static, so motion is a code-driven trot bob, tilt and attack hop.
+- The Roost Heart, Peck Tower, Spike Hedge, isle and scenery are still code-built primitives, coloured to the style frame. The enemy colour is coral red.
+
+**Audio wiring:**
+- The music loop plays throughout.
+- The splash plays when you place a craft and when each craft lands.
+- The chirp plays when raptors land or strike, throttled.
+- The peck plays on Peck Tower shots, throttled.
 
 ## Building and testing
 

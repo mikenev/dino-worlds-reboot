@@ -7,34 +7,47 @@ namespace DinoWorlds.Game
     /// <summary>Placeholder toy palette and primitive helpers (Art Dev's pack replaces these later).</summary>
     public static class Toy
     {
-        public static readonly Color Raptor = new Color(0.55f, 0.86f, 0.18f);      // lime
-        public static readonly Color RaptorDark = new Color(0.33f, 0.58f, 0.10f);
-        public static readonly Color Ankylo = new Color(0.44f, 0.50f, 0.58f);      // slate
-        public static readonly Color AnkyloDark = new Color(0.28f, 0.32f, 0.39f);
-        public static readonly Color Water = new Color(0.20f, 0.62f, 0.86f);
-        public static readonly Color DeepWater = new Color(0.13f, 0.45f, 0.72f);
-        public static readonly Color Sand = new Color(0.98f, 0.86f, 0.58f);
-        public static readonly Color Grass = new Color(0.45f, 0.78f, 0.36f);
-        public static readonly Color GrassAlt = new Color(0.40f, 0.72f, 0.33f);
-        public static readonly Color Rock = new Color(0.62f, 0.58f, 0.55f);
-        public static readonly Color Hedge = new Color(0.16f, 0.42f, 0.22f);
-        public static readonly Color Spike = new Color(0.95f, 0.93f, 0.80f);
-        public static readonly Color TowerStalk = new Color(0.96f, 0.92f, 0.82f);
-        public static readonly Color TowerHead = new Color(0.90f, 0.27f, 0.25f);
-        public static readonly Color Beak = new Color(1.00f, 0.72f, 0.15f);
-        public static readonly Color Nest = new Color(0.62f, 0.42f, 0.25f);
-        public static readonly Color HeartEgg = new Color(1.00f, 0.55f, 0.72f);
-        public static readonly Color HeartGlow = new Color(1.00f, 0.85f, 0.30f);
-        public static readonly Color Craft = new Color(0.97f, 0.55f, 0.20f);
-        public static readonly Color Slot = new Color(1.00f, 0.97f, 0.88f);
-        public static readonly Color SlotSelected = new Color(1.00f, 0.84f, 0.10f);
-        public static readonly Color Rubble = new Color(0.50f, 0.45f, 0.42f);
+        // Palette follows Art Dev's Checkpoint 2 style frame (DW_Isle_StyleFrame.png). Enemy faction colour is coral red.
+        public static readonly Color Raptor = new Color(0.55f, 0.82f, 0.30f);      // lime (fallback mesh only)
+        public static readonly Color RaptorDark = new Color(0.30f, 0.58f, 0.16f);
+        public static readonly Color Ankylo = new Color(0.33f, 0.43f, 0.58f);      // slate (fallback mesh only)
+        public static readonly Color AnkyloDark = new Color(0.62f, 0.70f, 0.82f);
+        public static readonly Color Coral = new Color(0.96f, 0.38f, 0.36f);       // enemy faction
+        public static readonly Color CoralDark = new Color(0.70f, 0.22f, 0.24f);
+        public static readonly Color Water = new Color(0.47f, 0.80f, 0.80f);       // shallows
+        public static readonly Color DeepWater = new Color(0.20f, 0.52f, 0.74f);
+        public static readonly Color Foam = new Color(0.93f, 0.95f, 0.93f);
+        public static readonly Color Sand = new Color(0.94f, 0.83f, 0.62f);
+        public static readonly Color Grass = new Color(0.47f, 0.80f, 0.27f);
+        public static readonly Color GrassAlt = new Color(0.43f, 0.76f, 0.25f);
+        public static readonly Color Rock = new Color(0.60f, 0.66f, 0.72f);
+        public static readonly Color Hedge = new Color(0.25f, 0.62f, 0.27f);
+        public static readonly Color Spike = new Color(0.96f, 0.95f, 0.90f);
+        public static readonly Color TowerStalk = new Color(0.62f, 0.40f, 0.26f);
+        public static readonly Color TowerHead = Coral;
+        public static readonly Color Beak = new Color(1.00f, 0.75f, 0.20f);
+        public static readonly Color Crest = new Color(1.00f, 0.62f, 0.25f);
+        public static readonly Color Stone = new Color(0.80f, 0.82f, 0.84f);
+        public static readonly Color Nest = new Color(0.66f, 0.42f, 0.24f);
+        public static readonly Color NestDark = new Color(0.50f, 0.31f, 0.18f);
+        public static readonly Color HeartEgg = new Color(1.00f, 0.66f, 0.26f);    // glowing amber egg
+        public static readonly Color HeartGlow = new Color(1.00f, 0.85f, 0.45f);
+        public static readonly Color Craft = new Color(1.00f, 0.80f, 0.20f);
+        public static readonly Color Slot = new Color(0.98f, 0.98f, 0.96f);
+        public static readonly Color SlotPlaced = new Color(1.00f, 0.82f, 0.18f);
+        public static readonly Color SlotSelected = new Color(1.00f, 0.92f, 0.45f);
+        public static readonly Color Rubble = new Color(0.55f, 0.52f, 0.50f);
         public static readonly Color Eye = new Color(0.08f, 0.08f, 0.10f);
-        public static readonly Color BarBack = new Color(0.12f, 0.12f, 0.14f);
-        public static readonly Color BarGood = new Color(0.30f, 0.90f, 0.35f);
-        public static readonly Color BarEnemy = new Color(0.98f, 0.35f, 0.30f);
-        public static readonly Color Range = new Color(1.00f, 0.45f, 0.35f);
+        public static readonly Color BarBack = new Color(0.10f, 0.13f, 0.24f);
+        public static readonly Color BarGood = new Color(0.45f, 0.88f, 0.30f);
+        public static readonly Color BarLow = new Color(1.00f, 0.75f, 0.20f);
+        public static readonly Color BarEnemy = Coral;
+        public static readonly Color Range = new Color(0.98f, 0.98f, 0.96f);
         public static readonly Color Spark = new Color(1.00f, 0.98f, 0.75f);
+        public static readonly Color Leaf = new Color(0.22f, 0.62f, 0.25f);
+        public static readonly Color Bush = new Color(0.58f, 0.84f, 0.40f);
+        public static readonly Color Trunk = new Color(0.62f, 0.44f, 0.28f);
+        public static readonly Color Flower = new Color(0.95f, 0.55f, 0.70f);
 
         static Material _base;
         static readonly Dictionary<Color, Material> Cache = new Dictionary<Color, Material>();

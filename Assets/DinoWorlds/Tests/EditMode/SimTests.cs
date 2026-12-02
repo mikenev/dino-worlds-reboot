@@ -219,6 +219,8 @@ namespace DinoWorlds.Tests
             Assert.IsFalse(s.ClickShoreSlot(0));
             Assert.IsFalse(s.AddDino(DinoKind.Velociraptor));
             Assert.IsFalse(s.RemoveDino());
+            Assert.IsFalse(s.RemoveDino(DinoKind.Ankylosaurus));
+            Assert.IsFalse(s.SelectCraft(0));
             Assert.IsFalse(s.RemoveSelectedCraft());
             Assert.IsFalse(s.Start());
 
@@ -269,12 +271,17 @@ namespace DinoWorlds.Tests
             Assert.IsTrue(s.ClickShoreSlot(1)); Assert.IsTrue(s.ClickShoreSlot(2)); Assert.IsTrue(s.ClickShoreSlot(3));
             Assert.IsFalse(s.ClickShoreSlot(4), "max craft");
             Assert.IsFalse(s.CanStart, "empty craft blocks start");
-            for (int c = 1; c < 4; c++) { s.SelectedCraft = c; for (int i = 0; i < Rules.CraftCapacity; i++) Assert.IsTrue(s.AddDino(DinoKind.Ankylosaurus)); }
+            for (int c = 1; c < 4; c++) { Assert.IsTrue(s.SelectCraft(c)); for (int i = 0; i < Rules.CraftCapacity; i++) Assert.IsTrue(s.AddDino(DinoKind.Ankylosaurus)); }
             Assert.AreEqual(Rules.PopulationCap, s.Plan.Population);
             Assert.IsTrue(s.CanStart);
             Assert.IsTrue(s.RemoveDino());
             Assert.IsTrue(s.RemoveSelectedCraft());
             Assert.AreEqual(3, s.Plan.Crafts.Count);
+            Assert.IsTrue(s.SelectCraft(0));
+            Assert.IsFalse(s.RemoveDino(DinoKind.Ankylosaurus), "craft 0 carries only raptors");
+            Assert.IsTrue(s.RemoveDino(DinoKind.Velociraptor));
+            Assert.AreEqual(2, s.Plan.Crafts[0].Load.Count);
+            Assert.IsFalse(s.SelectCraft(7));
             Assert.IsFalse(s.ClickShoreSlot(-1));
             Assert.IsFalse(s.ClickShoreSlot(isle.ShoreSlots.Length));
         }
