@@ -46,7 +46,7 @@ namespace DinoWorlds.Game
 
         public void Dart(Vector3 a, Vector3 b, float dur, System.Action<Vector3> onArrive) { Add(Kind.Dart, Toy.Beak, a, b, dur, 0.4f, 0.16f, onArrive); }
         public void Spit(Vector3 a, Vector3 b, float dur) { Add(Kind.Spit, Toy.Spit, a, b, dur, 0.9f, 0.2f); }
-        public void Spark(Vector3 p, float speed) { Add(Kind.Spark, Toy.Spark, p, p, 0.15f / speed, 0, 0.35f); }
+        public void Spark(Vector3 p, float speed, float size = 0.6f) { Add(Kind.Spark, Toy.Spark, p, p, 0.18f / speed, 0, size); }
         public void Ring(Vector3 p, float radius, Color c, float dur) { Add(Kind.Ring, c, p, p, dur, 0, radius); }
         public void Puff(Vector3 p, Color c, float size, float dur) { Add(Kind.Puff, c, p, p, Mathf.Max(0.12f, dur * 0.8f), 0, size); }
 

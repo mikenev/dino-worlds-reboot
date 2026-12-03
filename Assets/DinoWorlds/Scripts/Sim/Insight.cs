@@ -91,13 +91,15 @@ namespace DinoWorlds.Sim
         {
             switch (k)
             {
-                case StructureKind.PeckTower: return "PECK TOWER \u00b7 pecks one dino \u00b7 4.5 tiles";
-                case StructureKind.FanSpitter: return "FAN SPITTER \u00b7 splashes raptor packs \u00b7 3.6 tiles";
-                case StructureKind.BoulderNest: return "BOULDER NEST \u00b7 lobs at tanks \u00b7 1.6-6.5 tiles";
+                case StructureKind.PeckTower: return "PECK TOWER \u00b7 pecks one dino \u00b7 " + Tiles(Rules.Defense(k).Range) + " tiles";
+                case StructureKind.FanSpitter: return "FAN SPITTER \u00b7 splashes raptor packs \u00b7 " + Tiles(Rules.Defense(k).Range) + " tiles";
+                case StructureKind.BoulderNest: return "BOULDER NEST \u00b7 lobs at tanks \u00b7 " + Tiles(Rules.Defense(k).MinRange) + "-" + Tiles(Rules.Defense(k).Range) + " tiles";
                 case StructureKind.SpikeHedge: return "SPIKE HEDGE \u00b7 pricks dinos that chew through";
                 default: return "ROOST HEART \u00b7 smash it to win";
             }
         }
+
+        static string Tiles(int milli) { return (milli / 1000) + (milli % 1000 >= 50 ? "." + (milli % 1000 + 50) / 100 % 10 : ""); }
 
         public static string Plural(int n, string one) { return n == 1 ? "a " + one : n + " " + one + "s"; }
 
@@ -160,7 +162,7 @@ namespace DinoWorlds.Sim
                 if (t.Total >= 2 || t.Rating == Landing.Risky && t.Total >= 1)
                 {
                     r.Craft = worst;
-                    r.Reason = "Craft " + (worst + 1) + " landed into " + DescribeCover(t.Peck, t.Fan, t.Boulder) + ".";
+                    r.Reason = "Your craft at shore " + (b.Plan.Crafts[worst].Slot + 1) + " landed into " + DescribeCover(t.Peck, t.Fan, t.Boulder) + ".";
                     r.Tip = "Pick a green landing ring: dinos landed there survive best. Red rings lose the most dinos early.";
                     return r;
                 }

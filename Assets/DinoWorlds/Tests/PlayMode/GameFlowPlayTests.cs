@@ -155,5 +155,43 @@ namespace DinoWorlds.Tests
             Assert.IsFalse(gc.Paused);
             Assert.IsEmpty(_errors, string.Join("\n", _errors));
         }
+
+        [UnityTest]
+        public IEnumerator ARallyMidBattleIsLoggedAndReplaysToTheSameHash()
+        {
+            var gc = _root.AddComponent<GameController>();
+            yield return null;
+            gc.ConfigureForTest(0, "short", 12f, 5);
+            gc.ToggleSpectateSpeed();
+            Assert.IsTrue(gc.StartRaid());
+            Assert.IsFalse(gc.RallyOnHeart(), "not before the flock lands");
+            float t = 0;
+            while (!gc.Session.Battle.RallyReady && t < 30f) { t += Time.unscaledDeltaTime; yield return null; }
+            Assert.IsTrue(gc.RallyOnHeart());
+            yield return null; yield return null;
+            Assert.AreEqual(1, gc.Session.Battle.Inputs.Count, "the rally is stamped with its tick");
+            Assert.IsFalse(gc.RallyOnHeart(), "cooling down");
+            gc.SimSpeed = 40f;
+            yield return RunToResult(gc, 60f);
+            var b = gc.Session.Battle;
+            var e = Presets.Find(0, "short").Value;
+            var log = InputLog.Parse(InputLog.Format(b.Inputs));
+            var replay = new Battle(IsleLayout.ById(0), e.Plan, e.Roster, log);
+            replay.RunToEnd();
+            Assert.AreEqual(b.StateHash(), replay.StateHash(), "the logged rally replays tick for tick");
+            Assert.AreEqual(b.Outcome, replay.Outcome);
+
+            // x2 never carries into the next raid (QA M2 note 8)
+            yield return Wait(ResultGate.Delay + 0.1f);
+            Assert.IsTrue(gc.HandleResultKey(ResultGate.Key.Retry));
+            Assert.AreEqual(1, gc.SpectateSpeed);
+            // Esc / H / HOME on the deploy screen asks first (QA M2 note 7)
+            Assert.IsFalse(gc.LeaveDeploy());
+            Assert.AreEqual(GameScreen.Raid, gc.ScreenNow);
+            Assert.IsTrue(gc.LeaveArmed);
+            Assert.IsTrue(gc.LeaveDeploy());
+            Assert.AreEqual(GameScreen.Home, gc.ScreenNow);
+            Assert.IsEmpty(_errors, string.Join("\n", _errors));
+        }
     }
 }

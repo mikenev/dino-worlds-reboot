@@ -1,0 +1,40 @@
+// M3 goal 6: record touches on the browser's real clock (performance.now) so taps don't depend on Unity's frame times.
+// Passive listeners only: Unity's own touch input is untouched. C# drains the queue with DW_TouchRead (5 floats per event:
+// type 0 start / 1 move / 2 end / 3 cancel, id, ms since init, x, y in canvas pixels with y up like Unity's screen space).
+mergeInto(LibraryManager.library, {
+  DW_TouchInit: function () {
+    if (typeof window === 'undefined' || window.__dwTouchQ) return 1;
+    var canvas = (typeof Module !== 'undefined' && Module.canvas) || document.querySelector('canvas');
+    if (!canvas) return 0;
+    var q = [];
+    var t0 = performance.now();
+    window.__dwTouchQ = q;
+    function push(type, e) {
+      var r = canvas.getBoundingClientRect();
+      var sx = canvas.width / Math.max(1, r.width), sy = canvas.height / Math.max(1, r.height);
+      var now = performance.now() - t0;
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        q.push(type, t.identifier % 1000000, now, (t.clientX - r.left) * sx, (r.bottom - t.clientY) * sy);
+      }
+      if (q.length > 5 * 512) q.splice(0, q.length - 5 * 512);
+    }
+    var o = { passive: true, capture: true };
+    canvas.addEventListener('touchstart', function (e) { push(0, e); }, o);
+    canvas.addEventListener('touchmove', function (e) { push(1, e); }, o);
+    canvas.addEventListener('touchend', function (e) { push(2, e); }, o);
+    canvas.addEventListener('touchcancel', function (e) { push(3, e); }, o);
+    return 1;
+  },
+  DW_TouchRead: function (ptr, maxEvents) {
+    var q = window.__dwTouchQ;
+    if (!q || q.length === 0) return 0;
+    var n = Math.min(maxEvents, Math.floor(q.length / 5));
+    var base = ptr >> 2;
+    for (var i = 0; i < n * 5; i++) HEAPF32[base + i] = q[i];
+    q.splice(0, n * 5);
+    return n;
+  },
+  DW_DevicePixelRatio: function () { return (typeof window !== 'undefined' && window.devicePixelRatio) || 1; },
+  DW_IsTouchDevice: function () { return (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) || (typeof window !== 'undefined' && 'ontouchstart' in window) ? 1 : 0; }
+});

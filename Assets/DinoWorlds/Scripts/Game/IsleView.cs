@@ -124,7 +124,9 @@ namespace DinoWorlds.Game
                 DashedRing(dash, 0.42f, 12, 0.18f, 0.06f);
                 dash.Add(new Vector3(0, 0.02f, 0), new Vector3(0.3f, 0.03f, 0.08f));
                 dash.Add(new Vector3(0, 0.02f, 0), new Vector3(0.08f, 0.03f, 0.3f));
-                dash.Build("Ring", open, Toy.Slot);
+                var grade = Toy.LandingColor(Insight.AllSlots(isle)[i].Rating);
+                dash.Build("Ring", open, grade);
+                Toy.Part(PrimitiveType.Cylinder, open, Color.Lerp(grade, Color.black, 0.18f), new Vector3(0, -0.005f, 0), new Vector3(0.5f, 0.01f, 0.5f));
                 _slotOpen.Add(open.gameObject);
                 var placed = Toy.Part(PrimitiveType.Cylinder, Root, Toy.SlotPlaced, Toy.TileCenter(s.X, s.Y, 0.04f), new Vector3(0.9f, 0.04f, 0.9f));
                 Toy.Part(PrimitiveType.Cylinder, placed.transform, Toy.BarBack, new Vector3(0, -0.4f, 0), new Vector3(1.1f, 0.5f, 1.1f));
@@ -386,9 +388,9 @@ namespace DinoWorlds.Game
                 }
                 return;
             }
-            _punch = Mathf.Max(0, _punch - dt * 6f);
+            _punch = Mathf.Max(0, _punch - dt * 7f);
             _recoil = Mathf.Max(0, _recoil - dt * 4f);
-            float k = 1f + 0.08f * _punch;
+            float k = 1f + 0.2f * _punch * _punch;   // M3: punchier hits
             _body.localScale = new Vector3(k, (1f / k) * (1f - 0.08f * _recoil), k);
             if (_barFill != null)
             {

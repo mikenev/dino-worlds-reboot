@@ -43,6 +43,10 @@ namespace DinoWorlds.Game
         public static readonly Color BarLow = new Color(1.00f, 0.75f, 0.20f);
         public static readonly Color BarEnemy = Coral;
         public static readonly Color Range = new Color(0.98f, 0.98f, 0.96f);
+        public static readonly Color LandGood = new Color(0.40f, 0.92f, 0.35f);    // M3 deploy hints: measured landing grades
+        public static readonly Color LandFair = new Color(1.00f, 0.82f, 0.22f);
+        public static readonly Color LandRisky = new Color(1.00f, 0.32f, 0.30f);
+        public static Color LandingColor(Sim.Insight.Landing l) { return l == Sim.Insight.Landing.Good ? LandGood : l == Sim.Insight.Landing.Fair ? LandFair : LandRisky; }
         public static readonly Color Spark = new Color(1.00f, 0.98f, 0.75f);
         public static readonly Color Leaf = new Color(0.22f, 0.62f, 0.25f);
         public static readonly Color Bush = new Color(0.58f, 0.84f, 0.40f);

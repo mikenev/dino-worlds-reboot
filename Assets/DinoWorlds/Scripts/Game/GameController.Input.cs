@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using UnityEngine;
 using DinoWorlds.Sim;
 
@@ -21,8 +22,49 @@ namespace DinoWorlds.Game
         bool _uiClick;
         Vector2 _uiClickPos;
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [DllImport("__Internal")] static extern int DW_TouchInit();
+        [DllImport("__Internal")] static extern int DW_TouchRead(float[] buf, int maxEvents);
+        [DllImport("__Internal")] static extern float DW_DevicePixelRatio();
+        [DllImport("__Internal")] static extern int DW_IsTouchDevice();
+        static bool RealTimeTouch { get { return true; } }
+#else
+        static int DW_TouchInit() { return 0; }
+        static int DW_TouchRead(float[] buf, int maxEvents) { return 0; }
+        static float DW_DevicePixelRatio() { return 1f; }
+        static int DW_IsTouchDevice() { return 0; }
+        static bool RealTimeTouch { get { return false; } }
+#endif
+        readonly RealTimeTaps _rtTaps = new RealTimeTaps();
+        readonly float[] _rtBuf = new float[5 * 64];
+        bool _rtReady, _touchSeen;
+
+        /// <summary>WebGL: taps come from the page's real-clock touch log; pan and pinch still come from Unity's touches.</summary>
+        void ReadRealTimeTaps()
+        {
+            if (!RealTimeTouch) return;
+            if (!_rtReady) { _rtReady = DW_TouchInit() == 1; if (!_rtReady) return; }
+            _rtTaps.MaxMove = _gestures.TapMaxMove;
+            int n;
+            while ((n = DW_TouchRead(_rtBuf, 64)) > 0)
+            {
+                _touchSeen = true;
+                for (int i = 0; i < n; i++)
+                {
+                    int o = i * 5;
+                    RealTimeTaps.Tap tap;
+                    if (!_rtTaps.Feed((int)_rtBuf[o], (int)_rtBuf[o + 1], _rtBuf[o + 2], _rtBuf[o + 3], _rtBuf[o + 4], out tap)) continue;
+                    if (QaMode) Debug.Log("DW:TAP " + Mathf.RoundToInt(tap.X) + " " + Mathf.RoundToInt(Screen.height - tap.Y) + " ms=" + Mathf.RoundToInt(tap.Ms) + " clock=real");
+                    _mouseFilter.OnTouch(Time.unscaledTime);
+                    PointerClick(new Vector2(tap.X, Screen.height - tap.Y), new Vector3(tap.X, tap.Y, 0), true);
+                }
+                if (n < 64) break;
+            }
+        }
+
         void HandleInput(float now)
         {
+            ReadRealTimeTaps();
             // ---- touch first (QA M2: touch controls). Emulated mouse is off; mouse is also ignored briefly after touch.
             int n = 0;
             bool liftedUnseen = false, canceled = false; float liftX = 0f, liftY = 0f;
@@ -34,7 +76,7 @@ namespace DinoWorlds.Game
                 if (t.phase == TouchPhase.Ended) continue;
                 _fingers[n++] = new TouchGestures.Finger { Id = t.fingerId, X = t.position.x, Y = t.position.y };
             }
-            if (Input.touchCount > 0) _mouseFilter.OnTouch(now);
+            if (Input.touchCount > 0) { _mouseFilter.OnTouch(now); _touchSeen = true; }
             if (canceled) _gestures.Cancel();
             bool wasSession = _gestures.InSession, wasDrag = _gestures.Dragging;
             _gestures.TapMaxMove = 14f * Mathf.Max(1f, Screen.dpi > 0 ? Screen.dpi / 160f : 1f);
@@ -58,7 +100,8 @@ namespace DinoWorlds.Game
                 if (QaMode) Debug.Log("DW:CAM gesture " + (_touchPinched ? "pinch" : "drag") + " focus=" + _rig.Focus.x.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + "," + _rig.Focus.z.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " dist=" + _rig.Distance.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
                 _touchMoved = _touchPinched = false;
             }
-            if (g.Tap && QaMode) Debug.Log("DW:TAP " + Mathf.RoundToInt(g.TapX) + " " + Mathf.RoundToInt(Screen.height - g.TapY));
+            if (_rtReady) g.Tap = false;   // WebGL: the real-clock reader above owns taps
+            if (g.Tap && QaMode) Debug.Log("DW:TAP " + Mathf.RoundToInt(g.TapX) + " " + Mathf.RoundToInt(Screen.height - g.TapY) + " clock=frame");
             if (g.Tap) PointerClick(new Vector2(g.TapX, Screen.height - g.TapY), new Vector3(g.TapX, g.TapY, 0), true);
 
             // ---- mouse
@@ -99,12 +142,13 @@ namespace DinoWorlds.Game
                     if (Input.GetKeyDown(KeyCode.Delete)) RemoveCraft();
                     if (Input.GetKeyDown(KeyCode.Tab) && Session.Plan.Crafts.Count > 0) Session.SelectCraft((Session.SelectedCraft + 1) % Session.Plan.Crafts.Count);
                     if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) StartRaid();
-                    if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.H)) ReturnHome();
+                    if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.H)) LeaveDeploy();
                     break;
                 case RaidPhase.Battle:
                     // spectate only: pause pauses, it never opens orders
                     if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.P)) TogglePause();
                     if (Input.GetKeyDown(KeyCode.F)) ToggleSpectateSpeed();
+                    if (Input.GetKeyDown(KeyCode.E)) RallyOnHeart();
                     break;
                 case RaidPhase.Result:
                     if (Input.GetKeyDown(KeyCode.R)) HandleResultKey(ResultGate.Key.Retry);
@@ -112,6 +156,21 @@ namespace DinoWorlds.Game
                     if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) HandleResultKey(ResultGate.Key.Confirm);
                     break;
             }
+        }
+
+        float _leaveArmedUntil = -1f;
+        public const float LeaveConfirmWindow = 2.5f;
+        public bool LeaveArmed { get { return Time.unscaledTime < _leaveArmedUntil; } }
+
+        /// <summary>Esc / H / HOME on the deploy screen: the first press asks, a second press within 2.5 s goes home (QA M2 note 7).</summary>
+        public bool LeaveDeploy()
+        {
+            if (Game.Screen != GameScreen.Raid || Session.Phase != RaidPhase.Deploy) return false;
+            if (LeaveArmed) { _leaveArmedUntil = -1f; return ReturnHome(); }
+            _leaveArmedUntil = Time.unscaledTime + LeaveConfirmWindow;
+            Toast("Leave this raid? Press HOME (or Esc / H) again to go home.");
+            if (QaMode) Debug.Log("DW:LEAVE armed");
+            return false;
         }
 
         /// <summary>Result-screen keys go through the gate: Space/Enter are ignored, R/H only after a short beat (QA M1 note 5).</summary>
@@ -129,7 +188,11 @@ namespace DinoWorlds.Game
         void PointerClick(Vector2 gui, Vector3 screen, bool touch)
         {
             if (PointerOverUi(gui)) { _uiClick = true; _uiClickPos = gui; return; }
-            if (Game.Screen == GameScreen.Raid) { if (Session.Phase == RaidPhase.Deploy) ClickWorld(screen); }
+            if (Game.Screen == GameScreen.Raid)
+            {
+                if (Session.Phase == RaidPhase.Deploy) ClickWorld(screen);
+                else if (Session.Phase == RaidPhase.Battle) RallyAtScreen(screen);
+            }
             else if (Game.Screen == GameScreen.Home) ClickHome(screen);
         }
 
@@ -171,7 +234,8 @@ namespace DinoWorlds.Game
             {
                 RebuildBattleViews();
                 Sfx(Sound.CraftSplash, 0.12f, 0.9f);
-                Toast("Craft placed. Add dinos from the tray (keys 1-4).");
+                var t = Insight.AtSlot(Session.Isle, slot);
+                Toast("Shore " + (slot + 1) + ": " + (t.Rating == Insight.Landing.Good ? "GOOD" : t.Rating == Insight.Landing.Fair ? "FAIR" : "RISKY") + " landing" + (t.Total > 0 ? ", near " + Insight.DescribeCover(t.Peck, t.Fan, t.Boulder) : "") + ". Add dinos (keys 1-4).");
             }
             return true;
         }

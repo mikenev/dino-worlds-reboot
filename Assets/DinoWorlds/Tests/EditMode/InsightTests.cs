@@ -44,6 +44,7 @@ namespace DinoWorlds.Tests
         public void DefensesHaveThreatLines()
         {
             foreach (StructureKind k in System.Enum.GetValues(typeof(StructureKind))) Assert.IsNotEmpty(Insight.ThreatLine(k));
+            StringAssert.Contains("4.5 tiles", Insight.ThreatLine(StructureKind.PeckTower));
             Assert.AreEqual("2 Peck Towers and a Fan Spitter", Insight.DescribeCover(2, 1, 0));
             Assert.AreEqual("a Peck Tower, 2 Fan Spitters and a Boulder Nest", Insight.DescribeCover(1, 2, 1));
         }
@@ -85,7 +86,7 @@ namespace DinoWorlds.Tests
                     if (b.Outcome != Outcome.LoseWipedOut) continue;
                     var r = Insight.Explain(b);
                     if (r.Craft != 0) continue;
-                    StringAssert.StartsWith("Craft 1 landed into ", r.Reason);
+                    StringAssert.StartsWith("Your craft at shore " + (t.Slot + 1) + " landed into ", r.Reason);
                     StringAssert.Contains("green", r.Tip);
                     return;
                 }

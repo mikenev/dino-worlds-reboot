@@ -114,6 +114,19 @@ namespace DinoWorlds.Sim
             if (Battle.Finished) Phase = RaidPhase.Result;
         }
 
+        /// <summary>The one mid-battle action: a Rally Call at a point on the isle (milli-tiles), recorded in Battle.Inputs.</summary>
+        public bool Rally(int x, int y) { return Phase == RaidPhase.Battle && Battle.Rally(x, y); }
+
+        /// <summary>QA/tests: start this plan as a replay of a recorded input log (live rallies are refused).</summary>
+        public bool StartReplay(IList<BattleInput> log)
+        {
+            if (!CanStart) return false;
+            Battle = new Battle(Isle, Plan, Roster, log);
+            Phase = RaidPhase.Battle;
+            Attempts++;
+            return true;
+        }
+
         /// <summary>Instant retry: back to deployment on the same isle with the last plan kept for tweaking.</summary>
         public void Retry()
         {
