@@ -109,7 +109,9 @@ async function button(ctx, id, how = 'click') {
 async function waitFor(fn, ms) { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = fn(); if (v) return v; await sleep(150); } return null; }
 function slots(ctx, from) { const m = new Map(); for (let i = from; i < ctx.logs.length; i++) { const s = /^DW:SLOT (\d+) ([\d.]+) ([\d.]+)/.exec(ctx.logs[i]); if (s) m.set(+s[1], [+s[2], +s[3]]); } return m; }
 function field(line, name) { const m = new RegExp(`\\b${name}=(\\S+)`).exec(line || ''); return m ? m[1] : null; }
-function noErrors(ctx, name) { check(`${name}: zero console errors`, ctx.errors.length === 0, ctx.errors.slice(0, 3).join(' | ')); }
+function noErrors(ctx, name) {
+  check(`${name}: zero console errors`, ctx.errors.length === 0, ctx.errors.slice(0, 3).join(' | ') || (ctx.audioInfo ? `(info: Unity audio runtime logged "not loaded yet" x${ctx.audioInfo}, a log not an error)` : ''));
+}
 
 // Build a plan on the deploy screen: tap/click shore slots then add dinos per craft.
 async function buildPlan(ctx, how, plan, sinceIdx) {
@@ -221,8 +223,11 @@ if (run('touch')) {
   await buildPlan(ctx, 'tap', [[0, 'AVV'], [1, 'AVV'], [2, 'AVV']], n);
   await sleep(500);
   // REMOVE CRAFT (touch has no Delete key): pull the selected craft 3, then place it again
+  const before = ctx.logs.length;
   await button(ctx, 'raid.pull', 'tap');
   await sleep(500);
+  const pulled = await waitLog(ctx, /^DW:UI-END Raid/, 4000, before);
+  check('touch: REMOVE CRAFT pulls the selected craft', !!pulled && !ctx.logs.slice(before).some((l) => /^DW:UI raid\.craft2 /.test(l)), pulled || 'no UI change');
   await buildPlan(ctx, 'tap', [[2, 'AVV']], n);
   await sleep(500);
   await shot(ctx, 'touch-deploy');
