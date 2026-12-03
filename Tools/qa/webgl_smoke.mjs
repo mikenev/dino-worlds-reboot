@@ -223,6 +223,8 @@ if (run('touch')) {
   await buildPlan(ctx, 'tap', [[0, 'AVV'], [1, 'AVV'], [2, 'AVV']], n);
   await sleep(500);
   // REMOVE CRAFT (touch has no Delete key): pull the selected craft 3, then place it again
+  await button(ctx, 'raid.craft2', 'tap'); // select the third craft explicitly
+  await sleep(400);
   const before = ctx.logs.length;
   await button(ctx, 'raid.pull', 'tap');
   await sleep(500);
