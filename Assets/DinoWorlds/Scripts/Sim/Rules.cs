@@ -12,7 +12,7 @@ namespace DinoWorlds.Sim
     public static class Rules
     {
         public const int TickHz = 10;                   // fixed timestep: 10 sim ticks per second
-        public const int MaxRaidTicks = 180 * TickHz;   // 3:00 raid clock (QA M1: the 4:00 timeout loss dragged)
+        public const int MaxRaidTicks = 150 * TickHz;   // M3: shorter raids (was 3:00)
         public const int StallTicks = 25 * TickHz;      // no structure damaged for 25 s after landing: the flock has stalled, raid lost
         public const int MaxCraft = 4;
         public const int CraftSpace = 4;                // flock space per landing craft

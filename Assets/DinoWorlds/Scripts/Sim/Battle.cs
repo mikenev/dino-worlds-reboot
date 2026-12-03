@@ -346,6 +346,8 @@ namespace DinoWorlds.Sim
 
         public void RunToEnd() { while (!Finished) Step(); }
 
+        int Scaled(int dmg) { int p = Isle.Info.DefensePct; return p > 0 ? Math.Max(1, dmg * p / 100) : dmg; }
+
         static long Dist2(int ax, int ay, int bx, int by) { long dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; }
 
         void FirePeck(int s, StructureState st)
@@ -363,7 +365,7 @@ namespace DinoWorlds.Sim
             if (best == null) return;
             st.Cooldown = ds.Cooldown;
             Events.Add(new SimEvent { Type = SimEventType.TowerShot, Source = s, Target = best.Id, Ax = st.CenterX, Ay = st.CenterY, Bx = best.X, By = best.Y });
-            DamageUnit(best, ds.Damage);
+            DamageUnit(best, Scaled(ds.Damage));
         }
 
         /// <summary>Fan Spitter: aims at the dino with the most Velociraptors around it, splashing everyone near the impact.</summary>
@@ -393,7 +395,7 @@ namespace DinoWorlds.Sim
             for (int v = 0; v < Units.Count; v++)
             {
                 var o = Units[v];
-                if (o.Alive && Dist2(o.X, o.Y, cx, cy) <= sp2) DamageUnit(o, ds.Damage);
+                if (o.Alive && Dist2(o.X, o.Y, cx, cy) <= sp2) DamageUnit(o, Scaled(ds.Damage));
             }
         }
 
@@ -414,7 +416,7 @@ namespace DinoWorlds.Sim
             }
             if (best == null) return;
             st.Cooldown = ds.Cooldown;
-            Boulders.Add(new Boulder { Source = s, Target = best.Id, ImpactTick = Tick + ds.Flight, Damage = ds.Damage, X = best.X, Y = best.Y });
+            Boulders.Add(new Boulder { Source = s, Target = best.Id, ImpactTick = Tick + ds.Flight, Damage = Scaled(ds.Damage), X = best.X, Y = best.Y });
             Events.Add(new SimEvent { Type = SimEventType.BoulderLaunch, Source = s, Target = best.Id, Ax = st.CenterX, Ay = st.CenterY, Bx = best.X, By = best.Y });
         }
 

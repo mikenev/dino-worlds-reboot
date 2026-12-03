@@ -149,18 +149,18 @@ namespace DinoWorlds.Tests
             if (preset == "rush")
                 Assert.Less(b.Seconds, 60f, "a tiny flock loses fast instead of dragging (QA M1 note 3)");
             else
-                Assert.That(b.Seconds, Is.InRange(120f, 180f), "raid length " + b.Seconds + "s");
+                Assert.That(b.Seconds, Is.InRange(40f, 150f), "M3: shorter raids, " + b.Seconds + "s");
             if (b.Outcome == Outcome.Win) { Assert.AreEqual(0, b.Heart.Hp); Assert.Less(b.DinosAlive, b.Units.Count, "a win still costs dinos"); }
             else Assert.Greater(b.Heart.Hp, 0);
         }
 
         [Test]
-        public void RaidClockEndsAtThreeMinutes()
+        public void RaidClockEndsAtTwoThirty()
         {
             var b = T.Run(T.P(0, "short"));
             Assert.AreEqual(Outcome.LoseTimeUp, b.Outcome);
             Assert.AreEqual(Rules.MaxRaidTicks, b.Tick);
-            Assert.AreEqual(180 * Rules.TickHz, Rules.MaxRaidTicks, "QA M1 note 3: the 4:00 timeout was cut to 3:00");
+            Assert.AreEqual(150 * Rules.TickHz, Rules.MaxRaidTicks, "M3 faster feel: the 3:00 clock is now 2:30");
         }
 
         [Test]
@@ -193,24 +193,31 @@ namespace DinoWorlds.Tests
             Assert.AreEqual(Outcome.Win, b.Outcome);
         }
 
-        /// <summary>QA M1 note 2: 200 of 210 full-flock combos won. Now where and what you land decides it.</summary>
+        /// <summary>M3 goal 1: most sensible full flocks win Driftwood (QA's M2 harness measured 12/177 = 6%).</summary>
         [Test]
-        public void DeploymentChoicesMatterOnShoreOne()
+        public void DriftwoodIsGentleOnQasHarness()
         {
-            var isle = IsleLayout.DriftwoodCove();
-            var ro = Roster.Starter();
-            int wins = 0, total = 0;
-            for (int a = 0; a < isle.ShoreSlots.Length; a++)
-                for (int b = a + 1; b < isle.ShoreSlots.Length; b++)
-                    for (int c = b + 1; c < isle.ShoreSlots.Length; c++)
-                    {
-                        var r = new Battle(isle, Presets.Make(a, "AVV", b, "AVV", c, "AVV"), ro); r.RunToEnd();
-                        total++; if (r.Outcome == Outcome.Win) wins++;
-                    }
-            Assert.AreEqual(120, total);
-            Assert.That(wins, Is.InRange(10, 70), "beach choice must matter: " + wins + "/" + total + " win");
-            // composition matters too: an all-tank flock cannot finish the heart
-            var tanks = new Battle(isle, Presets.Make(0, "AA", 1, "AA", 2, "AA"), ro); tanks.RunToEnd();
+            var r = Balance.QaNearFull(0);
+            Assert.AreEqual(177, r.Plans, "same generator and filter as QA's M2 harness");
+            Assert.GreaterOrEqual(r.Percent, 50, r.Wins + "/" + r.Plans);
+            Assert.That(r.WinMedianTicks / Rules.TickHz, Is.InRange(60, 130), "wins are quicker than M2's ~2:40");
+        }
+
+        /// <summary>Difficulty ramps across the isles, and on no isle is the result a foregone conclusion.</summary>
+        [Test]
+        public void DifficultyRampsAcrossTheIsles()
+        {
+            int last = 101;
+            for (int i = 0; i < IsleLayout.IsleCount; i++)
+            {
+                var r = Balance.FullFlock(i, 200);
+                Assert.Greater(r.Plans, 50, "isle " + i + " plans");
+                Assert.Less(r.Percent, last, "isle " + i + " is harder than the one before (" + r.Wins + "/" + r.Plans + ")");
+                Assert.That(r.Percent, Is.InRange(10, 85), "isle " + i + " is neither trivial nor hopeless");
+                last = r.Percent;
+            }
+            // choices still matter: an all-tank flock cannot finish the Driftwood heart in time
+            var tanks = new Battle(IsleLayout.DriftwoodCove(), Presets.Make(0, "AA", 1, "AA", 2, "AA"), Roster.Starter()); tanks.RunToEnd();
             Assert.AreNotEqual(Outcome.Win, tanks.Outcome);
         }
     }

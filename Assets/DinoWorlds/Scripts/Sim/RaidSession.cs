@@ -163,14 +163,14 @@ namespace DinoWorlds.Sim
             var caldera = Roster.ForHatchery(3, 3);
             return new[]
             {
-                // Driftwood Cove, starter flock: the west beach with tanks leading wins; spreading thin or landing south does not.
+                // Driftwood Cove (M3: gentle first isle): most full flocks win; a half flock or an all-tank flock does not.
                 E(0, "strong", shore1, Outcome.Win, 0, "AVV", 1, "AVV", 2, "AVV"),
-                E(0, "weak", shore1, Outcome.LoseWipedOut, 0, "AV", 1, "AV", 2, "AV", 3, "AV"),
+                E(0, "weak", shore1, Outcome.LoseWipedOut, 0, "AV", 1, "AV"),
                 E(0, "rush", shore1, Outcome.LoseWipedOut, 0, "VVV", 1, "VVV"),
-                E(0, "short", shore1, Outcome.LoseTimeUp, 2, "AVV", 3, "AVV", 6, "VVVV"),
+                E(0, "short", shore1, Outcome.LoseTimeUp, 3, "AV", 4, "AV", 5, "AV"),
                 // Coral Shallows, Hatchery 2: Dilophosaurus spit clears the Peck Towers from range.
                 E(1, "strong", shore2, Outcome.Win, 0, "AD", 1, "AD", 2, "AD", 3, "VV"),
-                E(1, "weak", shore2, Outcome.LoseWipedOut, 0, "AD", 1, "AD", 4, "AVV", 6, "VV"),
+                E(1, "weak", shore2, Outcome.LoseTimeUp, 0, "AD", 1, "AD"),
                 E(1, "rush", shore2, Outcome.LoseWipedOut, 1, "DD"),
                 // Pinecrest Ridge, Hatchery 3, level 2 flock.
                 E(2, "strong", ridge, Outcome.Win, 0, "T", 1, "AVV", 2, "DD", 4, "VVVV"),

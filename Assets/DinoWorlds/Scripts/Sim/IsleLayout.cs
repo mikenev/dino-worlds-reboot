@@ -23,7 +23,8 @@ namespace DinoWorlds.Sim
         public string Name, Band, Blurb;
         public int BandNumber;           // "SHORE 1", "RIDGE 1" ...
         public int LootAmber, LootShards;
-        public int HeartHp;              // tougher Roost Hearts on later isles keep raids in the 2-4 minute band
+        public int HeartHp;              // tougher Roost Hearts on later isles
+        public int DefensePct;           // defense damage scale (M3 difficulty ramp: gentle first isle); 0 means 100
         public string Label { get { return Band.ToUpperInvariant() + " " + BandNumber; } }
     }
 
@@ -229,13 +230,13 @@ namespace DinoWorlds.Sim
 
         static readonly IsleInfo[] Infos =
         {
-            new IsleInfo { Id = 0, HeartHp = 7000, Name = "Driftwood Cove", Band = "Shore", BandNumber = 1, LootAmber = 400, LootShards = 30,
+            new IsleInfo { Id = 0, HeartHp = 3200, DefensePct = 55, Name = "Driftwood Cove", Band = "Shore", BandNumber = 1, LootAmber = 400, LootShards = 30,
                 Blurb = "Peck Towers and a hedge ring. Two beaches." },
-            new IsleInfo { Id = 1, HeartHp = 9000, Name = "Coral Shallows", Band = "Shore", BandNumber = 2, LootAmber = 550, LootShards = 40,
+            new IsleInfo { Id = 1, HeartHp = 4500, DefensePct = 75, Name = "Coral Shallows", Band = "Shore", BandNumber = 2, LootAmber = 550, LootShards = 40,
                 Blurb = "Fan Spitters punish raptor swarms. South and east beaches." },
-            new IsleInfo { Id = 2, HeartHp = 10000, Name = "Pinecrest Ridge", Band = "Ridge", BandNumber = 1, LootAmber = 800, LootShards = 60,
+            new IsleInfo { Id = 2, HeartHp = 6000, DefensePct = 90, Name = "Pinecrest Ridge", Band = "Ridge", BandNumber = 1, LootAmber = 800, LootShards = 60,
                 Blurb = "A rock ridge with three passes. Boulder Nests hunt tanks." },
-            new IsleInfo { Id = 3, HeartHp = 12000, Name = "Ember Caldera", Band = "Caldera", BandNumber = 1, LootAmber = 1200, LootShards = 90,
+            new IsleInfo { Id = 3, HeartHp = 7000, DefensePct = 100, Name = "Ember Caldera", Band = "Caldera", BandNumber = 1, LootAmber = 1200, LootShards = 90,
                 Blurb = "A walled crater with every defense. Beaches on all sides." },
         };
 
