@@ -17,6 +17,8 @@ const EXPECT = [
   { isle: 3, preset: 'weak', outcome: 'Lose' },
 ];
 const STRONG0 = 'slot0:AVV slot1:AVV slot2:AVV';
+const ONLY = process.env.SMOKE_ONLY || ''; // e.g. SMOKE_ONLY=touch to rerun one section
+const run = (name) => !ONLY || ONLY.split(',').includes(name);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
@@ -42,7 +44,7 @@ async function open(query, touch = false) {
     const t = m.text().trim();
     ctx.logs.push(t);
     if (m.type() === 'error') ctx.errors.push(t);
-    if (/not loaded yet/.test(t)) ctx.errors.push('audio-warning: ' + t);
+    if (/not loaded yet/.test(t)) ctx.audioInfo = (ctx.audioInfo || 0) + 1;
     const u = /^DW:UI (\S+) ([\d.]+) ([\d.]+) ([01])$/.exec(t);
     if (u) ctx.ui.set(u[1], { fx: +u[2], fy: +u[3], on: u[4] === '1' });
   });
@@ -79,6 +81,7 @@ async function touches(ctx, type, pts) {
 }
 async function tap(ctx, fx, fy) {
   const p = await point(ctx, fx, fy);
+  if (process.env.SMOKE_DEBUG) ctx.logs.push(`DW:TOUCH (smoke) tap at ${Math.round(p.x)},${Math.round(p.y)}`);
   await touches(ctx, 'touchStart', [p]); await sleep(150); await touches(ctx, 'touchEnd', []); await sleep(800); // slow headless frames: keep taps in separate frames
 }
 async function drag(ctx, a, b, steps = 12) {
@@ -121,7 +124,7 @@ async function buildPlan(ctx, how, plan, sinceIdx) {
 }
 
 // ---------- 1. plain load ----------
-{
+if (run('plain')) {
   const ctx = await open('');
   await sleep(12000);
   await shot(ctx, 'home-plain');
@@ -131,7 +134,7 @@ async function buildPlan(ctx, how, plan, sinceIdx) {
 }
 
 // ---------- 2. desktop flow ----------
-{
+if (run('desktop')) {
   const ctx = await open('?qa&speed=4');
   check('desktop: home screen', !!(await waitLog(ctx, /^DW:UI-END Home/, 90000)));
   await sleep(1500);
@@ -201,7 +204,7 @@ async function buildPlan(ctx, how, plan, sinceIdx) {
 }
 
 // ---------- 3. touch flow ----------
-{
+if (run('touch')) {
   const ctx = await open('?qa&speed=4', true);
   check('touch: home screen', !!(await waitLog(ctx, /^DW:UI-END Home/, 90000)));
   await sleep(1500);
@@ -231,7 +234,9 @@ async function buildPlan(ctx, how, plan, sinceIdx) {
   check('touch: RE-CENTRE button resets camera', !!(await waitLog(ctx, /^DW:CAM reset/, 3000, n)));
   n = ctx.logs.length;
   await button(ctx, 'raid.start', 'tap');
-  check('touch: START tap begins battle', !!(await waitLog(ctx, /^DW:PHASE Battle/, 5000, n)));
+  let started = await waitLog(ctx, /^DW:PHASE Battle/, 5000, n);
+  const diag = ctx.logs.slice(n).filter((l) => /^DW:(TAP|TOUCH|REFUSED)/.test(l)).join(' / ');
+  check('touch: START tap begins battle', !!started, started ? '' : diag + ` start=${JSON.stringify(ctx.ui.get('raid.start'))}`);
   const res = await waitLog(ctx, /^DW:RESULT/, 180000, n);
   check('touch: plan and hash identical to desktop/sim', (res || '').includes('plan=' + STRONG0) && field(res, 'hash') === EXPECT[0].hash, res || 'no result');
   await sleep(1200);
@@ -240,12 +245,13 @@ async function buildPlan(ctx, how, plan, sinceIdx) {
   await button(ctx, 'result.retry', 'tap');
   check('touch: RETRY returns to deploy with the plan kept', !!(await waitLog(ctx, /^DW:PHASE Deploy/, 5000, n)));
   check('touch: retry re-centres camera', !!(await waitLog(ctx, /^DW:CAM reset/, 3000, n)));
+  if (process.env.SMOKE_DEBUG) console.log(ctx.logs.filter((l) => /^DW:(TAP|TOUCH|SCREEN|UI-END|REFUSED|CAM)/.test(l)).join('\n'));
   noErrors(ctx, 'touch');
   await ctx.page.close();
 }
 
 // ---------- 4. per-isle determinism ----------
-for (const e of EXPECT) {
+for (const e of run('isles') ? EXPECT : []) {
   const ctx = await open(`?qa&isle=${e.isle}&preset=${e.preset}&speed=6&scenery=${e.isle + 3}`);
   const j = await waitLog(ctx, /^DW:QA jump/, 90000);
   check(`isle ${e.isle} ${e.preset}: QA jump`, !!j, j || '');

@@ -36,12 +36,30 @@ namespace DinoWorlds.Tests
         }
 
         [Test]
+        public void ATapThatBeganAndEndedInOneFrameStillCounts()
+        {
+            var g = new TouchGestures();
+            var r = g.Update(0f, F(), 0, true, 40f, 70f);
+            Assert.IsTrue(r.Tap); Assert.AreEqual(40f, r.TapX); Assert.AreEqual(70f, r.TapY);
+            Assert.IsFalse(g.Update(0.1f, F(), 0, false, 0f, 0f).Tap, "only once");
+            // a lift that ends a tracked drag is not an extra tap
+            g.Update(1f, F(10, 10), 1);
+            g.Update(1.05f, F(90, 10), 1);
+            Assert.IsFalse(g.Update(1.1f, F(), 0, true, 90f, 10f).Tap);
+        }
+
+        [Test]
         public void ALongPressOrADragIsNotATap()
         {
             var g = new TouchGestures();
             g.Update(0f, F(100, 100), 1);
+            g.Update(0.3f, F(100, 100), 1);
             g.Update(0.6f, F(100, 100), 1);
             Assert.IsFalse(g.Update(0.65f, F(), 0).Tap, "held too long");
+            // two slow frames (WebGL reports the lift a frame late) is still a tap
+            g.Update(1f, F(100, 100), 1);
+            g.Update(1.7f, F(100, 100), 1);
+            Assert.IsTrue(g.Update(1.75f, F(), 0).Tap, "slow-frame tap");
             g.Update(2f, F(100, 100), 1);
             var r = g.Update(2.05f, F(160, 100), 1);
             Assert.IsTrue(g.Dragging);

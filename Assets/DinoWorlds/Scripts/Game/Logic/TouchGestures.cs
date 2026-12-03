@@ -22,20 +22,30 @@ namespace DinoWorlds.Game
         public float TapMaxMove = 14f;   // px (scaled by the caller for DPI)
         public float TapMaxTime = 0.45f; // s
 
-        int _count;
+        int _count, _framesDown;
         float _startX, _startY, _startT, _lastT, _lastX, _lastY, _lastSpread;
         float _lastCx, _lastCy;
         bool _dragging, _multi, _session;
 
         public bool Dragging { get { return _dragging; } }
+        public bool InSession { get { return _session; } }
 
-        public Result Update(float time, Finger[] fingers, int count)
+        public Result Update(float time, Finger[] fingers, int count) { return Update(time, fingers, count, false, 0f, 0f); }
+
+        /// <param name="liftedUnseen">a finger went down and up inside one frame (slow frame or fast tap), lifted at (liftX, liftY)</param>
+        public Result Update(float time, Finger[] fingers, int count, bool liftedUnseen, float liftX, float liftY)
         {
             var r = new Result { Pinch = 1f, Active = count > 0 };
+            if (count == 0 && !_session && liftedUnseen)
+            {
+                r.Tap = true; r.TapX = liftX; r.TapY = liftY;
+                return r;
+            }
             if (count == 0)
             {
-                // timed to the last frame the finger was seen down, so a slow frame on release can't turn a tap into a hold
-                if (_session && !_dragging && !_multi && _lastT - _startT <= TapMaxTime)
+                // Timed to the last frame the finger was seen down. Unity WebGL also reports the lift a frame late, so on a
+                // slow device (a few fps) a still touch seen for at most 2 frames is still a tap whatever the clock says.
+                if (_session && !_dragging && !_multi && (_lastT - _startT <= TapMaxTime || _framesDown <= 2))
                 {
                     r.Tap = true; r.TapX = _lastX; r.TapY = _lastY;
                 }
@@ -46,10 +56,11 @@ namespace DinoWorlds.Game
 
             if (!_session)
             {
-                _session = true; _dragging = false; _multi = false;
+                _session = true; _dragging = false; _multi = false; _framesDown = 0;
                 _startX = _lastX = fingers[0].X; _startY = _lastY = fingers[0].Y; _startT = time;
             }
             _lastT = time;
+            _framesDown++;
 
             if (count == 1)
             {

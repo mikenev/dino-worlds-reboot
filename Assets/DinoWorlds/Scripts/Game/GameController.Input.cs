@@ -25,20 +25,23 @@ namespace DinoWorlds.Game
         {
             // ---- touch first (QA M2: touch controls). Emulated mouse is off; mouse is also ignored briefly after touch.
             int n = 0;
+            bool liftedUnseen = false; float liftX = 0f, liftY = 0f;
             for (int i = 0; i < Input.touchCount && n < _fingers.Length; i++)
             {
                 var t = Input.GetTouch(i);
+                if (t.phase == TouchPhase.Ended && !_gestures.InSession && Input.touchCount == 1) { liftedUnseen = true; liftX = t.position.x; liftY = t.position.y; }
                 if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled) continue;
                 _fingers[n++] = new TouchGestures.Finger { Id = t.fingerId, X = t.position.x, Y = t.position.y };
             }
             if (Input.touchCount > 0) _mouseFilter.OnTouch(now);
+            bool wasSession = _gestures.InSession, wasDrag = _gestures.Dragging;
+            _gestures.TapMaxMove = 14f * Mathf.Max(1f, Screen.dpi > 0 ? Screen.dpi / 160f : 1f);
+            var g = _gestures.Update(now, _fingers, n, liftedUnseen, liftX, liftY);
             if (QaMode && (n != _qaFingers || Input.touchCount != _qaTouches))
             {
                 _qaFingers = n; _qaTouches = Input.touchCount;
-                Debug.Log("DW:TOUCH t=" + now.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " down=" + n + " raw=" + Input.touchCount + (Input.touchCount > 0 ? " phase=" + Input.GetTouch(0).phase : ""));
+                Debug.Log("DW:TOUCH t=" + now.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " down=" + n + " raw=" + Input.touchCount + (Input.touchCount > 0 ? " phase=" + Input.GetTouch(0).phase : "") + " sess=" + (wasSession ? 1 : 0) + " drag=" + (wasDrag ? 1 : 0) + " tap=" + (g.Tap ? 1 : 0) + " unseen=" + (liftedUnseen ? 1 : 0) + " dragNow=" + (_gestures.Dragging ? 1 : 0) + " pos=" + (n > 0 ? Mathf.RoundToInt(_fingers[0].X) + "," + Mathf.RoundToInt(_fingers[0].Y) : "-"));
             }
-            _gestures.TapMaxMove = 14f * Mathf.Max(1f, Screen.dpi > 0 ? Screen.dpi / 160f : 1f);
-            var g = _gestures.Update(now, _fingers, n);
             if (g.Active)
             {
                 _hoverGui = new Vector2(_fingers[0].X, Screen.height - _fingers[0].Y); _hoverValid = true;
