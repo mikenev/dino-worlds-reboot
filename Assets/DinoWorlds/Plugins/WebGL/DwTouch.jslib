@@ -10,6 +10,7 @@ mergeInto(LibraryManager.library, {
     if (!canvas) return 0;
     var q = [];
     var t0 = performance.now();
+    var touched = false;   // resets on blur / hidden only once this page has seen a touch (desktop stays mouse-only)
     window.__dwTouchQ = q;
     function push(type, e) {
       var r = canvas.getBoundingClientRect();
@@ -17,6 +18,7 @@ mergeInto(LibraryManager.library, {
       // the event's own input timestamp (same clock as performance.now): a busy main thread delays dispatch, not this
       var stamp = (e.timeStamp && e.timeStamp > 0) ? e.timeStamp : performance.now();
       var now = stamp - t0;
+      touched = true;
       if (type === 0 && e.touches && e.touches.length === e.changedTouches.length) q.push(4, 0, now, 0, 0);
       for (var i = 0; i < e.changedTouches.length; i++) {
         var t = e.changedTouches[i];
@@ -29,9 +31,9 @@ mergeInto(LibraryManager.library, {
     canvas.addEventListener('touchmove', function (e) { push(1, e); }, o);
     canvas.addEventListener('touchend', function (e) { push(2, e); }, o);
     canvas.addEventListener('touchcancel', function (e) { push(3, e); }, o);
-    function reset() { q.push(4, 0, performance.now() - t0, 0, 0); }
-    window.addEventListener('blur', reset, o);
-    document.addEventListener('visibilitychange', function () { if (document.hidden) reset(); }, o);
+    function reset() { if (!touched) return; q.push(4, 0, performance.now() - t0, 0, 0); if (q.length > 5 * 512) q.splice(0, q.length - 5 * 512); }
+    window.addEventListener('blur', function (e) { if (e.target === window) reset(); }, { passive: true });
+    document.addEventListener('visibilitychange', function () { if (document.hidden) reset(); }, { passive: true });
     return 1;
   },
   DW_TouchRead: function (ptr, maxEvents) {

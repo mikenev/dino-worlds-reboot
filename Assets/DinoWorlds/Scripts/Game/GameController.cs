@@ -225,7 +225,6 @@ namespace DinoWorlds.Game
             if (Game.Screen != GameScreen.Raid) return false;
             var why = Session.WhyNotStart();
             var replay = why == StartRefusal.None ? _qaReplay : null;   // QA: replay a recorded rally log once
-            if (why == StartRefusal.None) _qaReplay = null;
             if (why != StartRefusal.None || !Game.StartBattle(replay))
             {
                 LastRefusal = RefusalText(why);
@@ -234,6 +233,7 @@ namespace DinoWorlds.Game
                 if (QaMode) Debug.Log("DW:REFUSED " + why);
                 return false;
             }
+            _qaReplay = null;
             Paused = false;
             _acc = 0;
             _lastLoggedTen = -1;

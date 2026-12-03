@@ -304,6 +304,7 @@ async function rallyOnHeart(ctx, how, from) {
     const r = await waitLog(ctx, /^DW:RALLY tick=/, 4000, k);
     if (r) return r;
   }
+  console.log('  rally debug: ' + ctx.logs.slice(from).filter((l) => /^DW:(RALLY|HEART|TAP|PAUSE|CAM|RT 2)/.test(l)).slice(-14).join(' || '));
   return null;
 }
 let rallyInputs = null, rallyHash = null;
@@ -360,6 +361,7 @@ if (run('phone')) {
   await shot(ctx, 'phone-deploy');
   n = ctx.logs.length;
   await button(ctx, 'raid.start', 'tap');
+  const nStart = n;   // DW:HEART is logged when the battle starts
   check('phone: START tap begins battle', !!(await waitLog(ctx, /^DW:PHASE Battle/, 6000, n)));
   // held upright: a "turn your phone" overlay and the raid pauses; turning back and RESUME carries on (agy M3 review)
   n = ctx.logs.length;
@@ -374,7 +376,7 @@ if (run('phone')) {
   await button(ctx, 'pause.resume', 'tap');
   check('phone: back in landscape, RESUME continues the raid', !!(await waitLog(ctx, /^DW:PAUSE 0/, 8000, n)));
   n = ctx.logs.length;
-  const r = await rallyOnHeart(ctx, 'tap', n);
+  const r = await rallyOnHeart(ctx, 'tap', nStart);
   check('phone: a tap on the Roost Heart rallies', !!r, r || 'none');
   await sleep(600);
   await shot(ctx, 'phone-rally');

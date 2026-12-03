@@ -50,10 +50,10 @@ namespace DinoWorlds.Game
             int n;
             while ((n = DW_TouchRead(_rtBuf, 64)) > 0)
             {
-                _touchSeen = true;
                 for (int i = 0; i < n; i++)
                 {
                     int o = i * 5;
+                    if ((int)_rtBuf[o] != RealTimeTaps.Reset) _touchSeen = true;   // a reset is not a touch (agy M3 re-review)
                     if (QaMode) Debug.Log("DW:RT " + (int)_rtBuf[o] + " id=" + (int)_rtBuf[o + 1] + " ms=" + Mathf.RoundToInt(_rtBuf[o + 2]) + " at=" + Mathf.RoundToInt(_rtBuf[o + 3]) + "," + Mathf.RoundToInt(_rtBuf[o + 4]) + " down=" + _rtTaps.FingersDown);
                     RealTimeTaps.Tap tap;
                     if (!_rtTaps.Feed((int)_rtBuf[o], (int)_rtBuf[o + 1], _rtBuf[o + 2], _rtBuf[o + 3], _rtBuf[o + 4], out tap)) continue;
@@ -64,6 +64,7 @@ namespace DinoWorlds.Game
                 }
                 if (n < 64) break;
             }
+            if (Portrait) { _rtPending.Clear(); return; }   // the turn-sideways overlay swallows taps
             if (_rtPending.Count > 0 && !_uiClick)
             {
                 var p = _rtPending.Dequeue();
@@ -74,6 +75,7 @@ namespace DinoWorlds.Game
         void HandleInput(float now)
         {
             ReadRealTimeTaps();
+            if (Portrait) { _gestures.Cancel(); _touchMoved = _touchPinched = false; return; }   // no pan, pinch, clicks or keys behind the overlay
             // ---- touch first (QA M2: touch controls). Emulated mouse is off; mouse is also ignored briefly after touch.
             int n = 0;
             bool liftedUnseen = false, canceled = false; float liftX = 0f, liftY = 0f;
