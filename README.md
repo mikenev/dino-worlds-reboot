@@ -28,9 +28,10 @@ Engine: **Unity 6000.3.26f1**, WebGL target, built-in render pipeline, legacy In
 - **Feel.** The raid clock is 2:30 and winning plans take about 1:45-2:00. Hits punch harder, sparks are bigger,
   structure kills shake the camera, and the battle music sits under the combat SFX (levels below).
 - **Touch.** In WebGL, taps are judged on the browser's clock: `Plugins/WebGL/DwTouch.jslib` timestamps touches with
-  `performance.now()` and `Game/Logic/RealTimeTaps.cs` turns them into taps, so slow frames no longer drop taps. On a phone
+  the event's own `Event.timeStamp` (the `performance.now()` clock) and `Game/Logic/RealTimeTaps.cs` turns them into taps, so slow frames no longer drop taps. On a phone
   (touch plus a short side under 600 CSS px), the UI is sized in CSS pixels at about 0.9x the desktop layout per CSS
-  pixel, instead of about 0.5x.
+  pixel, instead of about 0.5x. Taps finished in one slow frame are handled one per frame, and a lost `touchend` cannot
+  leave a finger stuck. A phone held upright gets a "turn your phone sideways" overlay, and a running raid pauses.
 - **QA hooks compiled out of the shipped build.** `?qa` works only in the editor and in the QA build (define `DW_QA`).
 
 ## M2: home roost, 4 species, 4 isles, touch
@@ -129,7 +130,7 @@ Every Unity launch on the shared box must be guarded: `pgrep -x Unity` must be e
   - the desktop flow (build, map, refused START, a hand-built plan with hints, pause, win, mashing, camera reset, home, unlock)
   - a click Rally that replays to the same hash
   - the touch flow with 300 ms presses (taps, drag, pinch, re-centre, start, retry, confirmed HOME)
-  - a 844x390 phone viewport (bigger UI, tap to Rally)
+  - a 844x390 phone viewport (bigger UI, tap to Rally, portrait overlay + pause)
   - per-isle hashes and loss reasons
   Every section must log zero console errors.
 
