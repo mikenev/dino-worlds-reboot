@@ -4,28 +4,84 @@ using DinoWorlds.Sim;
 
 namespace DinoWorlds.Game
 {
-    /// <summary>Static isle visuals: terrain, shore slots, scenery, tower range rings.</summary>
+    /// <summary>Per-isle look, after Art Dev's DW_M2_Isles_Overview.png. Terrain is built in code; props are Art Dev's meshes.</summary>
+    public sealed class IsleTheme
+    {
+        public Color Grass, GrassAlt, Sand, Shallows, Deep, Foam;
+        public GameObject[] Props = new GameObject[3];   // Scenery kinds 0, 1, 2
+        public float[] PropScale = { 1f, 1f, 1f };
+        public GameObject SandProp;                      // replaces kind 1 when it lands on sand (driftwood on the cove)
+        public GameObject Rock; public float RockScale = 0.45f;
+        public GameObject Offshore; public float OffshoreScale = 0.34f; public int OffshoreCount;
+        public GameObject Shallow; public float ShallowScale = 0.55f; public int ShallowCount;
+
+        public static IsleTheme For(int isleId, ArtKit a)
+        {
+            var t = new IsleTheme { Grass = Toy.Grass, GrassAlt = Toy.GrassAlt, Sand = Toy.Sand, Shallows = Toy.Water, Deep = Toy.DeepWater, Foam = Toy.Foam };
+            switch (isleId)
+            {
+                case 1: // Shore 2 - Coral Shallows: pink-sand lagoon, coral in the shallows, sea stacks offshore
+                    t.Sand = new Color(0.95f, 0.82f, 0.76f);
+                    t.Grass = new Color(0.52f, 0.82f, 0.32f); t.GrassAlt = new Color(0.49f, 0.79f, 0.30f);
+                    t.Shallows = new Color(0.50f, 0.84f, 0.82f);
+                    t.Props[0] = a.ShorePalm; t.Props[1] = a.ShoreBush; t.Props[2] = a.ShoreBush; t.PropScale[2] = 0.8f;
+                    t.SandProp = a.CoralClump;
+                    t.Rock = a.ShoreRock;
+                    t.Offshore = a.CoralSeaStack; t.OffshoreCount = 5;
+                    t.Shallow = a.CoralClump; t.ShallowCount = 10;
+                    break;
+                case 2: // Ridge 1 - Pinecrest Ridge: pines, ferns, cliff rock
+                    t.Grass = new Color(0.42f, 0.74f, 0.28f); t.GrassAlt = new Color(0.39f, 0.70f, 0.26f);
+                    t.Props[0] = a.RidgePine; t.Props[1] = a.RidgeFern; t.Props[2] = a.RidgeFern; t.PropScale[1] = 1.2f;
+                    t.Rock = a.RidgeCliff; t.RockScale = 0.3f;
+                    t.Offshore = a.ShoreRock; t.OffshoreCount = 3; t.OffshoreScale = 0.5f;
+                    break;
+                case 3: // Caldera 1 - Ember Caldera: terracotta ground, ash shore, basalt rim, steam vents and amber
+                    t.Grass = new Color(0.87f, 0.58f, 0.38f); t.GrassAlt = new Color(0.84f, 0.55f, 0.36f);
+                    t.Sand = new Color(0.58f, 0.55f, 0.60f);
+                    t.Shallows = new Color(0.42f, 0.72f, 0.76f);
+                    t.Props[0] = a.CalderaSteamVent; t.Props[1] = a.CalderaAmber; t.Props[2] = a.CalderaBasalt; t.PropScale[2] = 0.7f;
+                    t.Rock = a.CalderaBasalt; t.RockScale = 0.4f;
+                    t.Offshore = a.CalderaBasalt; t.OffshoreCount = 4; t.OffshoreScale = 0.45f;
+                    break;
+                default: // Shore 1 - Driftwood Cove: palms, beach rocks, bushes, driftwood on the sand
+                    t.Props[0] = a.ShorePalm; t.Props[1] = a.ShoreRock; t.Props[2] = a.ShoreBush;
+                    t.PropScale[1] = 0.8f;
+                    t.SandProp = a.ShoreDriftwood;
+                    t.Rock = a.ShoreRock;
+                    t.Offshore = a.ShoreRock; t.OffshoreCount = 3; t.OffshoreScale = 0.5f;
+                    break;
+            }
+            return t;
+        }
+    }
+
+    /// <summary>Static isle visuals: terrain, shore slots, scenery, defense range discs.</summary>
     public sealed class IsleView
     {
         public readonly Transform Root;
         readonly IsleLayout _isle;
+        readonly IsleTheme _theme;
         readonly List<GameObject> _slotOpen = new List<GameObject>();
         readonly List<GameObject> _slotPlaced = new List<GameObject>();
         readonly List<MeshRenderer> _slotPlacedRenderers = new List<MeshRenderer>();
         readonly List<GameObject> _rangeRings = new List<GameObject>();
+        readonly int[] _slotState;
         Transform _scenery;
         bool? _lastDeploying;
 
-        public IsleView(IsleLayout isle, Transform parent)
+        public IsleView(IsleLayout isle, Transform parent, ArtKit art)
         {
             _isle = isle;
-            Root = new GameObject("Isle").transform;
+            _theme = IsleTheme.For(isle.Info.Id, art);
+            Root = new GameObject("Isle_" + isle.Name).transform;
             Root.SetParent(parent, false);
+            _slotState = new int[isle.ShoreSlots.Length];
+            for (int i = 0; i < _slotState.Length; i++) _slotState[i] = -99;
 
             var water = new BoxBatch(); var deep = new BoxBatch(); var foam = new BoxBatch();
             var sand = new BoxBatch(); var grass = new BoxBatch(); var grassAlt = new BoxBatch();
-            // deep sea skirt well past the grid so the camera never sees the edge
-            deep.Add(new Vector3(isle.Width * 0.5f, -0.45f, isle.Height * 0.5f), new Vector3(isle.Width + 80, 0.2f, isle.Height + 80));
+            deep.Add(new Vector3(isle.Width * 0.5f, -0.45f, isle.Height * 0.5f), new Vector3(isle.Width + 90, 0.2f, isle.Height + 90));
             for (int y = 0; y < isle.Height; y++)
                 for (int x = 0; x < isle.Width; x++)
                 {
@@ -33,7 +89,6 @@ namespace DinoWorlds.Game
                     var t = isle.At(x, y);
                     if (t == TileKind.Water)
                     {
-                        // turquoise shallows ring around the isle, a white foam lip where it meets sand
                         if (NearLand(x, y, 3)) water.Add(c + new Vector3(0, -0.3f, 0), new Vector3(1, 0.1f, 1));
                         if (NearLand(x, y, 1)) foam.Add(c + new Vector3(0, -0.24f, 0), new Vector3(1, 0.04f, 1));
                         continue;
@@ -42,27 +97,26 @@ namespace DinoWorlds.Game
                     {
                         case TileKind.Sand: sand.Add(c + new Vector3(0, -0.1f, 0), new Vector3(1, 0.2f, 1)); break;
                         case TileKind.Rock:
-                            grass.Add(c + new Vector3(0, -0.05f, 0), new Vector3(1, 0.3f, 1));
-                            // rounded boulders like the style frame (layout blockers, not cosmetic)
-                            Toy.Part(PrimitiveType.Sphere, Root, Toy.Rock, c + new Vector3(0, 0.22f, 0), new Vector3(0.95f, 0.6f, 0.9f), new Vector3(0, (x * 37 + y * 53) % 360, 0));
-                            Toy.Part(PrimitiveType.Sphere, Root, Toy.Stone, c + new Vector3(0.28f, 0.12f, -0.25f), new Vector3(0.36f, 0.26f, 0.34f));
+                            grass.Add(c + new Vector3(0, -0.15f, 0), new Vector3(1, 0.3f, 1));
+                            int yaw = ((x * 37 + y * 53) % 4) * 90 + (x * 13 + y * 7) % 30;
+                            if (_theme.Rock != null) Toy.Model(_theme.Rock, Root, _theme.RockScale, c + new Vector3(0, 0.08f, 0), yaw);
+                            else Toy.Part(PrimitiveType.Sphere, Root, Toy.Rock, c + new Vector3(0, 0.22f, 0), new Vector3(0.95f, 0.6f, 0.9f), new Vector3(0, yaw, 0));
                             break;
                         default:
-                            ((x + y) % 2 == 0 ? grass : grassAlt).Add(c + new Vector3(0, -0.05f, 0), new Vector3(1, 0.3f, 1));
+                            ((x + y) % 2 == 0 ? grass : grassAlt).Add(c + new Vector3(0, -0.15f, 0), new Vector3(1, 0.3f, 1));
                             break;
                     }
                 }
-            deep.Build("DeepSea", Root, Toy.DeepWater);
-            water.Build("Shallows", Root, Toy.Water);
-            foam.Build("Foam", Root, Toy.Foam);
-            sand.Build("Sand", Root, Toy.Sand);
-            grass.Build("Grass", Root, Toy.Grass);
-            grassAlt.Build("GrassAlt", Root, Toy.GrassAlt);
+            deep.Build("DeepSea", Root, _theme.Deep);
+            water.Build("Shallows", Root, _theme.Shallows);
+            foam.Build("Foam", Root, _theme.Foam);
+            sand.Build("Sand", Root, _theme.Sand);
+            grass.Build("Grass", Root, _theme.Grass);
+            grassAlt.Build("GrassAlt", Root, _theme.GrassAlt);
 
             for (int i = 0; i < isle.ShoreSlots.Length; i++)
             {
                 var s = isle.ShoreSlots[i];
-                // open spot: dashed white ring; placed craft: chunky yellow pad
                 var open = new GameObject("ShoreSlotOpen" + i).transform;
                 open.SetParent(Root, false);
                 open.localPosition = Toy.TileCenter(s.X, s.Y, 0.03f);
@@ -79,15 +133,25 @@ namespace DinoWorlds.Game
                 _slotPlacedRenderers.Add(placed.GetComponent<MeshRenderer>());
             }
 
+            // range discs for every defense, colour-coded by kind (Boulder Nests also show their blind spot)
             foreach (var st in isle.Structures)
             {
-                if (st.Kind != StructureKind.PeckTower) continue;
+                if (!Rules.IsDefense(st.Kind)) continue;
+                var d = Rules.Defense(st.Kind);
                 var ring = new GameObject("RangeRing" + st.Id).transform;
                 ring.SetParent(Root, false);
-                ring.localPosition = new Vector3(st.X + 0.5f, 0.08f, st.Y + 0.5f);
+                ring.localPosition = new Vector3(st.X + st.Size * 0.5f, 0.08f, st.Y + st.Size * 0.5f);
                 var dash = new BoxBatch();
-                DashedRing(dash, Rules.TowerRange / 1000f, 36, 0.5f, 0.11f);
-                dash.Build("Dashes", ring, Toy.Range);
+                float r = d.Range / 1000f;
+                DashedRing(dash, r, Mathf.RoundToInt(r * 8f), 0.5f, 0.11f);
+                Color col = st.Kind == StructureKind.FanSpitter ? Toy.RangeFan : st.Kind == StructureKind.BoulderNest ? Toy.RangeBoulder : Toy.Range;
+                dash.Build("Dashes", ring, col);
+                if (d.MinRange > 0)
+                {
+                    var inner = new BoxBatch();
+                    DashedRing(inner, d.MinRange / 1000f, 12, 0.3f, 0.08f);
+                    inner.Build("MinRange", ring, Toy.RangeMin);
+                }
                 _rangeRings.Add(ring.gameObject);
             }
         }
@@ -100,7 +164,7 @@ namespace DinoWorlds.Game
             return false;
         }
 
-        static void DashedRing(BoxBatch batch, float radius, int dashes, float dashLen, float width)
+        public static void DashedRing(BoxBatch batch, float radius, int dashes, float dashLen, float width)
         {
             for (int k = 0; k < dashes; k++)
             {
@@ -110,6 +174,7 @@ namespace DinoWorlds.Game
             }
         }
 
+        /// <summary>Cosmetic set dressing only: the seed changes looks, never the layout or the battle.</summary>
         public void BuildScenery(uint seed)
         {
             if (_scenery != null) Object.Destroy(_scenery.gameObject);
@@ -119,30 +184,51 @@ namespace DinoWorlds.Game
             {
                 var pos = new Vector3(p.X + 0.5f + p.OffX / 1000f, 0.1f, p.Y + 0.5f + p.OffY / 1000f);
                 float s = p.Scale / 100f;
-                var prop = new GameObject("Prop").transform;
-                prop.SetParent(_scenery, false);
-                prop.localPosition = pos;
-                prop.localScale = Vector3.one * s;
-                prop.localEulerAngles = new Vector3(0, (p.OffX * 7 + p.OffY * 3) % 360, 0);
-                switch (p.Kind)
-                {
-                    case 0: // palm: leaning trunk + leaf fan
-                        Toy.Part(PrimitiveType.Cylinder, prop, Toy.Trunk, new Vector3(0.1f, 0.8f, 0), new Vector3(0.14f, 0.8f, 0.14f), new Vector3(0, 0, -8));
-                        for (int k = 0; k < 5; k++)
-                            Toy.Part(PrimitiveType.Cube, prop, Toy.Leaf, new Vector3(0.22f, 1.62f, 0), new Vector3(0.9f, 0.04f, 0.26f), new Vector3(0, k * 72f, -18)).transform.localPosition =
-                                new Vector3(0.22f + Mathf.Cos(k * 72f * Mathf.Deg2Rad) * 0.35f, 1.58f, -Mathf.Sin(k * 72f * Mathf.Deg2Rad) * 0.35f);
-                        break;
-                    case 1: // pebbles
-                        Toy.Part(PrimitiveType.Sphere, prop, Toy.Rock, new Vector3(0, 0.05f, 0), new Vector3(0.36f, 0.2f, 0.3f));
-                        Toy.Part(PrimitiveType.Sphere, prop, Toy.Stone, new Vector3(0.24f, 0.03f, 0.14f), new Vector3(0.16f, 0.1f, 0.14f));
-                        break;
-                    default: // round bush with a flower
-                        Toy.Part(PrimitiveType.Sphere, prop, Toy.Bush, new Vector3(0, 0.12f, 0), new Vector3(0.5f, 0.34f, 0.45f));
-                        Toy.Part(PrimitiveType.Sphere, prop, Toy.Bush, new Vector3(0.22f, 0.08f, 0.1f), new Vector3(0.32f, 0.24f, 0.3f));
-                        Toy.Part(PrimitiveType.Sphere, prop, Toy.Flower, new Vector3(-0.05f, 0.3f, -0.05f), new Vector3(0.09f, 0.09f, 0.09f));
-                        break;
-                }
+                float yaw = (p.OffX * 7 + p.OffY * 3) % 360;
+                int kind = Mathf.Clamp(p.Kind, 0, 2);
+                var model = _theme.Props[kind];
+                float k = _theme.PropScale[kind];
+                if (_theme.SandProp != null && kind == 1 && _isle.At(p.X, p.Y) == TileKind.Sand) { model = _theme.SandProp; k = 1f; }
+                if (model != null) { Toy.Model(model, _scenery, ArtKit.IsleKitScale * s * k, pos, yaw); continue; }
+                Fallback(kind, pos, s, yaw);
             }
+            // offshore stacks and shallow-water coral, picked from the seed (visual only, never on a slot's approach)
+            var rng = new System.Random((int)(seed ^ 0x5bd1e995u) & 0x7fffffff);
+            Scatter(rng, _theme.Offshore, _theme.OffshoreScale, _theme.OffshoreCount, 2, 4, -0.3f);
+            Scatter(rng, _theme.Shallow, _theme.ShallowScale, _theme.ShallowCount, 1, 2, -0.35f);
+        }
+
+        void Scatter(System.Random rng, GameObject model, float scale, int count, int minDist, int maxDist, float y)
+        {
+            if (model == null || count <= 0) return;
+            int placed = 0;
+            for (int guard = 0; guard < 400 && placed < count; guard++)
+            {
+                int x = rng.Next(_isle.Width), z = rng.Next(_isle.Height);
+                if (_isle.At(x, z) != TileKind.Water) continue;
+                if (NearLand(x, z, minDist - 1) || !NearLand(x, z, maxDist)) continue;
+                bool nearSlot = false;
+                foreach (var s in _isle.ShoreSlots) if (Mathf.Abs(s.X - x) <= 2 && Mathf.Abs(s.Y - z) <= 2) nearSlot = true;
+                if (nearSlot) continue;
+                Toy.Model(model, _scenery, scale * (0.8f + 0.4f * (float)rng.NextDouble()), new Vector3(x + 0.5f, y, z + 0.5f), rng.Next(360));
+                placed++;
+            }
+        }
+
+        void Fallback(int kind, Vector3 pos, float s, float yaw)
+        {
+            var prop = new GameObject("Prop").transform;
+            prop.SetParent(_scenery, false);
+            prop.localPosition = pos;
+            prop.localScale = Vector3.one * s;
+            prop.localEulerAngles = new Vector3(0, yaw, 0);
+            if (kind == 0)
+            {
+                Toy.Part(PrimitiveType.Cylinder, prop, Toy.Trunk, new Vector3(0.1f, 0.8f, 0), new Vector3(0.14f, 0.8f, 0.14f), new Vector3(0, 0, -8));
+                Toy.Part(PrimitiveType.Sphere, prop, Toy.Leaf, new Vector3(0.22f, 1.6f, 0), new Vector3(0.9f, 0.2f, 0.9f));
+            }
+            else if (kind == 1) Toy.Part(PrimitiveType.Sphere, prop, Toy.Rock, new Vector3(0, 0.05f, 0), new Vector3(0.36f, 0.2f, 0.3f));
+            else Toy.Part(PrimitiveType.Sphere, prop, Toy.Bush, new Vector3(0, 0.12f, 0), new Vector3(0.5f, 0.34f, 0.45f));
         }
 
         public void SetDeployMode(bool deploying, Deployment plan, int selectedCraft)
@@ -150,9 +236,12 @@ namespace DinoWorlds.Game
             for (int i = 0; i < _slotOpen.Count; i++)
             {
                 int craft = plan.CraftAt(i);
-                _slotOpen[i].SetActive(deploying && craft < 0);
-                _slotPlaced[i].SetActive(deploying && craft >= 0);
-                if (craft >= 0) _slotPlacedRenderers[i].sharedMaterial = Toy.Mat(craft == selectedCraft ? Toy.SlotSelected : Toy.SlotPlaced);
+                int state = !deploying ? -2 : craft < 0 ? -1 : craft == selectedCraft ? 1 : 0;
+                if (state == _slotState[i]) continue;   // no per-frame churn
+                _slotState[i] = state;
+                _slotOpen[i].SetActive(state == -1);
+                _slotPlaced[i].SetActive(state >= 0);
+                if (state >= 0) _slotPlacedRenderers[i].sharedMaterial = Toy.Mat(state == 1 ? Toy.SlotSelected : Toy.SlotPlaced);
             }
             if (_lastDeploying != deploying)
             {
@@ -162,16 +251,16 @@ namespace DinoWorlds.Game
         }
     }
 
-    /// <summary>Visual for one structure (Roost Heart, Peck Tower, Spike Hedge).</summary>
+    /// <summary>Visual for one enemy structure. Uses Art Dev's M2 defense meshes; primitives only if one is missing.</summary>
     public sealed class StructureView
     {
         public readonly GameObject Go;
         public readonly StructureKind Kind;
-        readonly Transform _body, _head, _bar, _barFill;
-        float _punch;
+        readonly Transform _body, _bar, _barFill;
+        float _punch, _recoil;
         bool _down;
 
-        public StructureView(StructureState st, Transform parent)
+        public StructureView(StructureState st, Transform parent, ArtKit art, IsleLayout isle)
         {
             Kind = st.Def.Kind;
             var d = st.Def;
@@ -180,75 +269,102 @@ namespace DinoWorlds.Game
             Go.transform.localPosition = new Vector3(d.X + d.Size * 0.5f, 0, d.Y + d.Size * 0.5f);
             _body = new GameObject("Body").transform;
             _body.SetParent(Go.transform, false);
+            // meshes face +Z (north); turrets start turned to the south beaches, toward the camera
+            if (Kind != StructureKind.RoostHeart && Kind != StructureKind.SpikeHedge) _body.localEulerAngles = new Vector3(0, 180f, 0);
+            GameObject model = null;
             switch (Kind)
             {
-                case StructureKind.RoostHeart:
-                    // glowing amber egg in a twig nest on a stone plinth, coral faction band + flag
-                    Toy.Part(PrimitiveType.Cylinder, _body, Toy.Stone, new Vector3(0, 0.1f, 0), new Vector3(2.0f, 0.1f, 2.0f));
-                    Toy.Part(PrimitiveType.Cylinder, _body, Toy.Nest, new Vector3(0, 0.32f, 0), new Vector3(1.7f, 0.14f, 1.7f));
-                    for (int k = 0; k < 12; k++)
-                    {
-                        float a = k * Mathf.PI * 2 / 12;
-                        Toy.Part(PrimitiveType.Sphere, _body, k % 2 == 0 ? Toy.Nest : Toy.NestDark, new Vector3(Mathf.Cos(a) * 0.72f, 0.5f, Mathf.Sin(a) * 0.72f), new Vector3(0.42f, 0.26f, 0.3f), new Vector3(0, -a * Mathf.Rad2Deg, 0));
-                    }
-                    _head = Toy.Part(PrimitiveType.Sphere, _body, Toy.HeartEgg, new Vector3(0, 0.95f, 0), new Vector3(0.9f, 1.1f, 0.9f)).transform;
-                    Toy.Part(PrimitiveType.Cylinder, _head, Toy.Coral, new Vector3(0, -0.05f, 0), new Vector3(1.02f, 0.06f, 1.02f));
-                    Toy.Part(PrimitiveType.Sphere, _head, Toy.HeartGlow, new Vector3(-0.18f, 0.2f, -0.3f), new Vector3(0.25f, 0.3f, 0.2f));
-                    for (int k = 0; k < 3; k++)
-                    {
-                        float a = (k * 120f + 30f) * Mathf.Deg2Rad;
-                        Toy.Part(PrimitiveType.Cube, _body, Toy.Crest, new Vector3(Mathf.Cos(a) * 0.6f, 0.75f, Mathf.Sin(a) * 0.6f), new Vector3(0.12f, 0.3f, 0.12f), new Vector3(0, 45, 20));
-                    }
-                    Toy.Part(PrimitiveType.Cylinder, _body, Toy.Trunk, new Vector3(-0.55f, 1.3f, 0.65f), new Vector3(0.05f, 1.1f, 0.05f));
-                    Toy.Part(PrimitiveType.Cube, _body, Toy.Coral, new Vector3(-0.3f, 2.15f, 0.65f), new Vector3(0.5f, 0.3f, 0.03f));
-                    break;
-                case StructureKind.PeckTower:
-                    // coral bird-head turret on a rock pedestal, yellow beak, orange crest
-                    Toy.Part(PrimitiveType.Sphere, _body, Toy.Stone, new Vector3(0, 0.12f, 0), new Vector3(0.95f, 0.4f, 0.95f));
-                    Toy.Part(PrimitiveType.Cylinder, _body, Toy.TowerStalk, new Vector3(0, 0.6f, 0), new Vector3(0.38f, 0.4f, 0.38f));
-                    Toy.Part(PrimitiveType.Cylinder, _body, Toy.CoralDark, new Vector3(0, 0.95f, 0), new Vector3(0.44f, 0.04f, 0.44f));
-                    _head = new GameObject("Head").transform;
-                    _head.SetParent(_body, false);
-                    _head.localPosition = new Vector3(0, 1.35f, 0);
-                    Toy.Part(PrimitiveType.Sphere, _head, Toy.TowerHead, Vector3.zero, new Vector3(0.62f, 0.62f, 0.62f));
-                    Toy.Part(PrimitiveType.Cube, _head, Toy.Beak, new Vector3(0, -0.08f, 0.38f), new Vector3(0.16f, 0.16f, 0.36f), new Vector3(20, 0, 45));
-                    Toy.Part(PrimitiveType.Sphere, _head, Color.white, new Vector3(0.15f, 0.1f, 0.24f), Vector3.one * 0.16f);
-                    Toy.Part(PrimitiveType.Sphere, _head, Color.white, new Vector3(-0.15f, 0.1f, 0.24f), Vector3.one * 0.16f);
-                    Toy.Part(PrimitiveType.Sphere, _head, Toy.Eye, new Vector3(0.16f, 0.1f, 0.31f), Vector3.one * 0.07f);
-                    Toy.Part(PrimitiveType.Sphere, _head, Toy.Eye, new Vector3(-0.16f, 0.1f, 0.31f), Vector3.one * 0.07f);
-                    for (int k = 0; k < 3; k++)
-                        Toy.Part(PrimitiveType.Cube, _head, Toy.Crest, new Vector3(0, 0.34f, -0.1f + k * 0.12f), new Vector3(0.06f, 0.24f, 0.1f), new Vector3(-20 + k * 20, 0, 0));
-                    break;
-                default:
-                    // round spiky bush
-                    Toy.Part(PrimitiveType.Sphere, _body, Toy.Hedge, new Vector3(0, 0.38f, 0), new Vector3(0.95f, 0.75f, 0.95f));
-                    for (int k = 0; k < 6; k++)
-                    {
-                        float a = k * Mathf.PI * 2 / 6;
-                        Toy.Part(PrimitiveType.Cube, _body, Toy.Spike, new Vector3(Mathf.Cos(a) * 0.4f, 0.55f, Mathf.Sin(a) * 0.4f), new Vector3(0.07f, 0.28f, 0.07f), new Vector3(Mathf.Sin(a) * 35f, 0, -Mathf.Cos(a) * 35f));
-                    }
-                    Toy.Part(PrimitiveType.Cube, _body, Toy.Spike, new Vector3(0, 0.8f, 0), new Vector3(0.07f, 0.26f, 0.07f));
-                    break;
+                case StructureKind.RoostHeart: model = art.Heart; break;
+                case StructureKind.PeckTower: model = art.Peck; break;
+                case StructureKind.FanSpitter: model = art.Fan; break;
+                case StructureKind.BoulderNest: model = art.Boulder; break;
+                default: model = art.Hedge; break;
             }
+            if (Kind == StructureKind.SpikeHedge)
+            {
+                // modular tile, 1.45 m per segment along local X: two segments per tile, turned to follow the hedge run
+                bool alongX = IsHedge(isle, d.X - 1, d.Y) || IsHedge(isle, d.X + 1, d.Y);
+                bool alongY = IsHedge(isle, d.X, d.Y - 1) || IsHedge(isle, d.X, d.Y + 1);
+                float yaw = alongY && !alongX ? 90f : 0f;
+                if (model != null)
+                {
+                    var holder = new GameObject("Segments").transform;
+                    holder.SetParent(_body, false);
+                    holder.localEulerAngles = new Vector3(0, yaw, 0);
+                    Toy.Model(model, holder, ArtKit.IsleKitScale, new Vector3(-0.25f, 0, 0));
+                    Toy.Model(model, holder, ArtKit.IsleKitScale, new Vector3(0.25f, 0, 0));
+                    if (alongX && alongY) Toy.Model(model, _body, ArtKit.IsleKitScale, Vector3.zero, 90f); // corner post
+                }
+                else FallbackHedge();
+            }
+            else if (model != null)
+            {
+                Toy.Model(model, _body, ArtKit.IsleKitScale, Vector3.zero);
+            }
+            else FallbackStructure();
+
             if (Kind != StructureKind.SpikeHedge)
             {
-                float h = Kind == StructureKind.RoostHeart ? 2.5f : 2.0f;
+                float h = Kind == StructureKind.RoostHeart ? 2.5f : Kind == StructureKind.PeckTower ? 2.4f : 1.8f;
                 float w = Kind == StructureKind.RoostHeart ? 1.8f : 0.9f;
                 _bar = Toy.Part(PrimitiveType.Cube, Go.transform, Toy.BarBack, new Vector3(0, h, 0), new Vector3(w, 0.12f, 0.14f), new Vector3(-38, 0, 0)).transform;
                 _barFill = Toy.Part(PrimitiveType.Cube, _bar, Toy.BarEnemy, new Vector3(0, 0, -0.6f), new Vector3(1f, 1.2f, 0.2f)).transform;
-                _bar.gameObject.SetActive(false); // shown once damaged
+                _bar.gameObject.SetActive(false);
+            }
+        }
+
+        static bool IsHedge(IsleLayout isle, int x, int y)
+        {
+            foreach (var s in isle.Structures) if (s.Kind == StructureKind.SpikeHedge && s.X == x && s.Y == y) return true;
+            return false;
+        }
+
+        void FallbackStructure()
+        {
+            switch (Kind)
+            {
+                case StructureKind.RoostHeart:
+                    Toy.Part(PrimitiveType.Cylinder, _body, Toy.Nest, new Vector3(0, 0.3f, 0), new Vector3(1.7f, 0.3f, 1.7f));
+                    Toy.Part(PrimitiveType.Sphere, _body, Toy.HeartEgg, new Vector3(0, 0.95f, 0), new Vector3(0.9f, 1.1f, 0.9f));
+                    break;
+                case StructureKind.PeckTower:
+                    Toy.Part(PrimitiveType.Cylinder, _body, Toy.TowerStalk, new Vector3(0, 0.6f, 0), new Vector3(0.38f, 0.6f, 0.38f));
+                    Toy.Part(PrimitiveType.Sphere, _body, Toy.TowerHead, new Vector3(0, 1.35f, 0), new Vector3(0.62f, 0.62f, 0.62f));
+                    Toy.Part(PrimitiveType.Cube, _body, Toy.Beak, new Vector3(0, 1.3f, 0.38f), new Vector3(0.16f, 0.16f, 0.36f));
+                    break;
+                case StructureKind.FanSpitter:
+                    Toy.Part(PrimitiveType.Cylinder, _body, Toy.Stone, new Vector3(0, 0.2f, 0), new Vector3(0.9f, 0.2f, 0.9f));
+                    Toy.Part(PrimitiveType.Sphere, _body, Toy.FanHead, new Vector3(0, 0.6f, 0), new Vector3(0.7f, 0.45f, 0.6f));
+                    Toy.Part(PrimitiveType.Cube, _body, Toy.Coral, new Vector3(0, 0.75f, -0.2f), new Vector3(0.95f, 0.6f, 0.06f));
+                    break;
+                default:
+                    Toy.Part(PrimitiveType.Cylinder, _body, Toy.Stone, new Vector3(0, 0.2f, 0), new Vector3(0.9f, 0.2f, 0.9f));
+                    Toy.Part(PrimitiveType.Cylinder, _body, Toy.Nest, new Vector3(0, 0.45f, 0), new Vector3(0.75f, 0.2f, 0.75f));
+                    Toy.Part(PrimitiveType.Sphere, _body, Toy.BoulderGrey, new Vector3(0, 0.7f, 0), Vector3.one * 0.4f);
+                    break;
+            }
+        }
+
+        void FallbackHedge()
+        {
+            Toy.Part(PrimitiveType.Sphere, _body, Toy.Hedge, new Vector3(0, 0.38f, 0), new Vector3(0.95f, 0.75f, 0.95f));
+            for (int k = 0; k < 6; k++)
+            {
+                float a = k * Mathf.PI * 2 / 6;
+                Toy.Part(PrimitiveType.Cube, _body, Toy.Spike, new Vector3(Mathf.Cos(a) * 0.4f, 0.55f, Mathf.Sin(a) * 0.4f), new Vector3(0.07f, 0.28f, 0.07f));
             }
         }
 
         public float LabelHeight { get { return Kind == StructureKind.RoostHeart ? 2.9f : 2.4f; } }
 
         public void Punch() { _punch = 1f; }
+        public void Recoil() { _recoil = 1f; }
 
         public void FaceTowards(Vector3 world)
         {
-            if (Kind != StructureKind.PeckTower || _head == null) return;
+            if (Kind == StructureKind.RoostHeart || Kind == StructureKind.SpikeHedge) return;
             var d = world - Go.transform.position; d.y = 0;
-            if (d.sqrMagnitude > 0.001f) _head.rotation = Quaternion.LookRotation(d.normalized, Vector3.up);
+            if (d.sqrMagnitude > 0.001f) _body.rotation = Quaternion.LookRotation(d.normalized, Vector3.up);
         }
 
         public void Sync(StructureState st, float dt)
@@ -271,92 +387,97 @@ namespace DinoWorlds.Game
                 return;
             }
             _punch = Mathf.Max(0, _punch - dt * 6f);
+            _recoil = Mathf.Max(0, _recoil - dt * 4f);
             float k = 1f + 0.08f * _punch;
-            _body.localScale = new Vector3(k, 1f / k, k);
-            if (Kind == StructureKind.RoostHeart && _head != null)
-                _head.localScale = new Vector3(0.9f, 1.1f + Mathf.Sin(Time.time * 2.5f) * 0.03f, 0.9f);
+            _body.localScale = new Vector3(k, (1f / k) * (1f - 0.08f * _recoil), k);
             if (_barFill != null)
             {
                 float f = st.Hp / (float)st.MaxHp;
                 _barFill.localScale = new Vector3(f, 1.2f, 0.2f);
                 _barFill.localPosition = new Vector3(-(1f - f) * 0.5f, 0, -0.6f);
-                _bar.gameObject.SetActive(f < 0.999f);
+                bool show = f < 0.999f;
+                if (_bar.gameObject.activeSelf != show) _bar.gameObject.SetActive(show);
             }
         }
     }
 
-    /// <summary>Visual for one dinosaur, interpolated between fixed sim ticks. Uses Art Dev's static mesh when available.</summary>
+    /// <summary>
+    /// Visual for one dinosaur, interpolated between fixed sim ticks. Art Dev's static meshes at one shared scale, a
+    /// role-coloured disc underneath and a small fixed formation offset so a craft's dinos don't stack on one tile (QA M1).
+    /// </summary>
     public sealed class DinoView
     {
-        // Art Dev's meshes are metre scale (raptor 2.39 m long, ankylosaur 3.13 m); shrink them to fit the 1 m tile grid.
-        public const float RaptorScale = 0.75f, AnkyloScale = 0.6f;
-
         public readonly GameObject Go;
-        readonly Transform _body, _bar, _barFill;
+        public readonly DinoKind Kind;
+        readonly Transform _body, _bar, _barFill, _disc;
         readonly MeshRenderer _barFillRenderer;
-        readonly Vector3 _jitter;
-        readonly bool _raptor;
+        readonly Vector3 _offset;
         Vector3 _prev, _cur;
         float _yaw, _hop, _deathT;
-        bool _dead;
+        bool _dead, _barShown;
         Color _barColor;
 
-        public DinoView(Unit u, Transform parent, GameObject model)
+        public static float BarHeight(DinoKind k)
         {
-            _raptor = u.Kind == DinoKind.Velociraptor;
+            switch (k) { case DinoKind.Velociraptor: return 1.15f; case DinoKind.Ankylosaurus: return 1.0f; case DinoKind.Dilophosaurus: return 1.45f; default: return 1.95f; }
+        }
+
+        public static float DiscSize(DinoKind k) { return k == DinoKind.Tyrannosaurus ? 1.1f : k == DinoKind.Ankylosaurus ? 0.9f : 0.7f; }
+
+        /// <summary>Spread a craft's load on a small sunflower pattern (visual only; the sim position is the centre).</summary>
+        public static Vector3 FormationOffset(int indexInCraft, DinoKind k)
+        {
+            if (indexInCraft == 0) return Vector3.zero;
+            float a = indexInCraft * 2.39996f;
+            float r = 0.22f + 0.08f * Mathf.Sqrt(indexInCraft);
+            if (k == DinoKind.Tyrannosaurus) r *= 0.5f;
+            return new Vector3(Mathf.Cos(a) * r, 0, Mathf.Sin(a) * r);
+        }
+
+        public DinoView(Unit u, int indexInCraft, Transform parent, ArtKit art)
+        {
+            Kind = u.Kind;
             Go = new GameObject(u.Kind + "_" + u.Id);
             Go.transform.SetParent(parent, false);
             _body = new GameObject("Body").transform;
             _body.SetParent(Go.transform, false);
-            // deterministic spread so dinos sharing a tile don't overlap (visual only)
-            int h = (u.Id * 7919) % 1000;
-            _jitter = new Vector3(((h % 10) - 4.5f) * 0.05f, 0, (((h / 10) % 10) - 4.5f) * 0.05f);
-            if (model != null)
-            {
-                var m = Object.Instantiate(model, _body, false);
-                m.name = "Mesh";
-                m.transform.localPosition = Vector3.zero;
-                // keep the model root's own rotation/scale (FBX axis conversion lives there), only shrink it
-                m.transform.localRotation = model.transform.localRotation;
-                m.transform.localScale = model.transform.localScale * (_raptor ? RaptorScale : AnkyloScale);
-                foreach (var c in m.GetComponentsInChildren<Collider>()) Object.Destroy(c);
-            }
-            else if (_raptor) BuildFallbackRaptor();
-            else BuildFallbackAnkylo();
-            float barY = _raptor ? 1.05f : 0.85f, barW = _raptor ? 0.6f : 0.75f;
-            _bar = Toy.Part(PrimitiveType.Cube, Go.transform, Toy.BarBack, new Vector3(0, barY, 0), new Vector3(barW, 0.07f, 0.08f), new Vector3(-38, 0, 0)).transform;
+            _offset = FormationOffset(indexInCraft, u.Kind);
+            GameObject model = u.Kind == DinoKind.Velociraptor ? art.Raptor : u.Kind == DinoKind.Ankylosaurus ? art.Ankylo : u.Kind == DinoKind.Dilophosaurus ? art.Dilo : art.TRex;
+            if (model != null) Toy.Model(model, _body, ArtKit.DinoScale, Vector3.zero);
+            else BuildFallback(u.Kind);
+            float disc = DiscSize(u.Kind);
+            _disc = Toy.Part(PrimitiveType.Cylinder, Go.transform, Toy.SpeciesColor(u.Kind), new Vector3(0, 0.02f, 0), new Vector3(disc, 0.012f, disc)).transform;
+            float barY = BarHeight(u.Kind), barW = u.Kind == DinoKind.Tyrannosaurus ? 0.95f : 0.65f;
+            _bar = Toy.Part(PrimitiveType.Cube, Go.transform, Toy.BarBack, new Vector3(0, barY, 0), new Vector3(barW, 0.08f, 0.08f), new Vector3(-38, 0, 0)).transform;
             _barFill = Toy.Part(PrimitiveType.Cube, _bar, Toy.BarGood, new Vector3(0, 0, -0.6f), new Vector3(1f, 1.2f, 0.2f)).transform;
             _barFillRenderer = _barFill.GetComponent<MeshRenderer>();
             _barColor = Toy.BarGood;
-            _cur = _prev = Toy.World(u.X, u.Y) + _jitter;
+            _bar.gameObject.SetActive(false);
+            _cur = _prev = Toy.World(u.X, u.Y) + _offset;
             Go.SetActive(false);
         }
 
-        void BuildFallbackRaptor()
+        void BuildFallback(DinoKind k)
         {
-            Toy.Part(PrimitiveType.Sphere, _body, Toy.Raptor, new Vector3(0, 0.38f, 0), new Vector3(0.32f, 0.3f, 0.55f));
-            Toy.Part(PrimitiveType.Sphere, _body, Toy.Raptor, new Vector3(0, 0.58f, 0.3f), new Vector3(0.22f, 0.2f, 0.3f));
-            Toy.Part(PrimitiveType.Cube, _body, Toy.RaptorDark, new Vector3(0, 0.44f, -0.42f), new Vector3(0.1f, 0.1f, 0.45f), new Vector3(-12, 0, 0));
-            Toy.Part(PrimitiveType.Cube, _body, Toy.RaptorDark, new Vector3(0.09f, 0.14f, 0.02f), new Vector3(0.07f, 0.28f, 0.07f));
-            Toy.Part(PrimitiveType.Cube, _body, Toy.RaptorDark, new Vector3(-0.09f, 0.14f, 0.02f), new Vector3(0.07f, 0.28f, 0.07f));
-        }
-
-        void BuildFallbackAnkylo()
-        {
-            Toy.Part(PrimitiveType.Sphere, _body, Toy.Ankylo, new Vector3(0, 0.32f, 0), new Vector3(0.7f, 0.38f, 0.85f));
-            Toy.Part(PrimitiveType.Sphere, _body, Toy.Ankylo, new Vector3(0, 0.3f, 0.5f), new Vector3(0.3f, 0.24f, 0.28f));
-            Toy.Part(PrimitiveType.Sphere, _body, Toy.AnkyloDark, new Vector3(0, 0.28f, -0.82f), new Vector3(0.24f, 0.18f, 0.2f));
+            var c = Toy.SpeciesColor(k);
+            float s = k == DinoKind.Tyrannosaurus ? 1.6f : k == DinoKind.Ankylosaurus ? 1.3f : 1f;
+            Toy.Part(PrimitiveType.Sphere, _body, c, new Vector3(0, 0.38f * s, 0), new Vector3(0.32f, 0.3f, 0.55f) * s);
+            Toy.Part(PrimitiveType.Sphere, _body, c, new Vector3(0, 0.6f * s, 0.3f * s), new Vector3(0.22f, 0.2f, 0.3f) * s);
+            if (k == DinoKind.Dilophosaurus) Toy.Part(PrimitiveType.Cube, _body, Toy.Gold, new Vector3(0, 0.78f, 0.3f), new Vector3(0.04f, 0.14f, 0.22f));
         }
 
         public void OnTick(Unit u)
         {
             _prev = _cur;
-            _cur = Toy.World(u.X, u.Y) + _jitter;
+            _cur = Toy.World(u.X, u.Y) + _offset;
         }
 
         public void Hop() { _hop = 1f; }
 
-        public void Render(Unit u, float alpha, float dt)
+        public Vector3 Position { get { return Go.transform.position; } }
+        public Vector3 MouthPoint { get { return Go.transform.position + Vector3.up * BarHeight(Kind) * 0.7f + Quaternion.Euler(0, _yaw, 0) * Vector3.forward * 0.4f; } }
+
+        public void Render(Unit u, float alpha, float dt, float now)
         {
             if (!u.Spawned) { if (Go.activeSelf) Go.SetActive(false); return; }
             if (!u.Alive)
@@ -366,20 +487,22 @@ namespace DinoWorlds.Game
                 float k = Mathf.Clamp01(1f - _deathT * 2f);
                 _body.localScale = new Vector3(1f, Mathf.Max(0.05f, k), 1f);
                 _body.localEulerAngles = new Vector3(0, _yaw, 90f * (1f - k));
-                _bar.gameObject.SetActive(false);
+                if (_barShown) { _bar.gameObject.SetActive(false); _barShown = false; }
+                _disc.localScale = new Vector3(DiscSize(Kind) * k, 0.012f, DiscSize(Kind) * k);
                 if (k <= 0f) { Go.SetActive(false); _dead = true; }
                 return;
             }
             if (!Go.activeSelf) { Go.SetActive(true); _prev = _cur; }
             var p = Vector3.Lerp(_prev, _cur, alpha);
             _hop = Mathf.Max(0, _hop - dt * 5f);
-            // static meshes: a little trot bob and forward tilt sell the motion
             bool moving = (_cur - _prev).sqrMagnitude > 1e-6f;
-            float speed = _raptor ? 14f : 7f;
-            float bob = moving ? Mathf.Abs(Mathf.Sin(Time.time * speed + u.Id)) * (_raptor ? 0.07f : 0.035f) : 0f;
-            float tilt = moving ? Mathf.Sin(Time.time * speed * 0.5f + u.Id) * (_raptor ? 5f : 3f) : 0f;
-            Go.transform.position = p + new Vector3(0, bob + _hop * 0.18f, 0);
-            float targetYaw = u.Facing * 45f; // 0 = +Z (north); meshes face +Z
+            float gait = Kind == DinoKind.Velociraptor ? 14f : Kind == DinoKind.Dilophosaurus ? 11f : Kind == DinoKind.Ankylosaurus ? 7f : 6f;
+            float amp = Kind == DinoKind.Velociraptor ? 0.07f : Kind == DinoKind.Dilophosaurus ? 0.06f : 0.035f;
+            float bob = moving ? Mathf.Abs(Mathf.Sin(now * gait + u.Id)) * amp : 0f;
+            float tilt = moving ? Mathf.Sin(now * gait * 0.5f + u.Id) * (amp * 70f) : 0f;
+            Go.transform.position = p;
+            _body.localPosition = new Vector3(0, bob + _hop * 0.18f, 0);
+            float targetYaw = u.Facing * 45f;
             _yaw = Mathf.LerpAngle(_yaw, targetYaw, Mathf.Clamp01(dt * 12f));
             _body.localEulerAngles = new Vector3(-_hop * 14f + (moving ? 4f : 0f), _yaw, tilt);
             float f = u.Hp / (float)u.MaxHp;
@@ -387,16 +510,18 @@ namespace DinoWorlds.Game
             _barFill.localPosition = new Vector3(-(1f - f) * 0.5f, 0, -0.6f);
             var want = f > 0.35f ? Toy.BarGood : Toy.BarLow;
             if (want != _barColor) { _barColor = want; _barFillRenderer.sharedMaterial = Toy.Mat(want); }
-            _bar.gameObject.SetActive(f < 0.999f);
+            bool show = f < 0.999f;
+            if (show != _barShown) { _barShown = show; _bar.gameObject.SetActive(show); }
         }
     }
 
-    /// <summary>Landing craft bobbing just offshore of its slot, with tiny load markers.</summary>
+    /// <summary>Landing craft bobbing just offshore of its slot, with tiny species-coloured load markers.</summary>
     public sealed class CraftView
     {
         public readonly GameObject Go;
         readonly Transform _cargo;
         readonly float _phase;
+        bool _cargoShown = true;
 
         public CraftView(IsleLayout isle, Craft craft, Transform parent)
         {
@@ -425,14 +550,14 @@ namespace DinoWorlds.Game
             for (int i = _cargo.childCount - 1; i >= 0; i--) Object.Destroy(_cargo.GetChild(i).gameObject);
             for (int i = 0; i < craft.Load.Count; i++)
             {
-                bool raptor = craft.Load[i] == DinoKind.Velociraptor;
+                var k = craft.Load[i];
                 var pos = new Vector3((i - (craft.Load.Count - 1) * 0.5f) * 0.24f, 0.32f, 0.05f);
-                if (raptor) Toy.Part(PrimitiveType.Sphere, _cargo, Toy.Raptor, pos, new Vector3(0.16f, 0.2f, 0.16f));
-                else Toy.Part(PrimitiveType.Cube, _cargo, Toy.Ankylo, pos, new Vector3(0.2f, 0.14f, 0.2f));
+                float sz = k == DinoKind.Tyrannosaurus ? 0.34f : k == DinoKind.Ankylosaurus ? 0.22f : 0.17f;
+                Toy.Part(k == DinoKind.Ankylosaurus ? PrimitiveType.Cube : PrimitiveType.Sphere, _cargo, Toy.SpeciesColor(k), pos, new Vector3(sz, sz * 1.1f, sz));
             }
         }
 
-        public void SetCargoVisible(bool on) { if (_cargo.gameObject.activeSelf != on) _cargo.gameObject.SetActive(on); }
+        public void SetCargoVisible(bool on) { if (_cargoShown != on) { _cargoShown = on; _cargo.gameObject.SetActive(on); } }
 
         public void Bob(float t)
         {

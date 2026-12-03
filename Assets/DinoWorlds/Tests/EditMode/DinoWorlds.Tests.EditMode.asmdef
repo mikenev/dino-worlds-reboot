@@ -1,7 +1,7 @@
 {
     "name": "DinoWorlds.Tests.EditMode",
     "rootNamespace": "DinoWorlds.Tests",
-    "references": ["DinoWorlds.Sim", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "references": ["DinoWorlds.Sim", "DinoWorlds.Game", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
     "includePlatforms": ["Editor"],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

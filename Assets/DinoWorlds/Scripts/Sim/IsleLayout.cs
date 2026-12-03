@@ -5,7 +5,8 @@ namespace DinoWorlds.Sim
 {
     public enum TileKind : byte { Water, Sand, Grass, Rock }
 
-    public enum StructureKind : byte { RoostHeart, PeckTower, SpikeHedge }
+    /// <summary>Enemy isle pieces. Order is the stable id order (heart first, hedges last).</summary>
+    public enum StructureKind : byte { RoostHeart, PeckTower, FanSpitter, BoulderNest, SpikeHedge }
 
     public struct StructureDef
     {
@@ -15,6 +16,17 @@ namespace DinoWorlds.Sim
         public int Size;      // footprint is Size x Size tiles
     }
 
+    /// <summary>Static facts about one fixed isle: its difficulty band and the loot a win pays.</summary>
+    public struct IsleInfo
+    {
+        public int Id;
+        public string Name, Band, Blurb;
+        public int BandNumber;           // "SHORE 1", "RIDGE 1" ...
+        public int LootAmber, LootShards;
+        public int HeartHp;              // tougher Roost Hearts on later isles keep raids in the 2-4 minute band
+        public string Label { get { return Band.ToUpperInvariant() + " " + BandNumber; } }
+    }
+
     /// <summary>
     /// A fixed, hand-designed enemy isle. The layout (terrain, structures, shore slots) never changes;
     /// only cosmetic scenery in the view layer may vary.
@@ -22,14 +34,16 @@ namespace DinoWorlds.Sim
     public sealed class IsleLayout
     {
         public readonly string Name;
+        public readonly IsleInfo Info;
         public readonly int Width, Height;
         public readonly TileKind[] Tiles;
         public readonly StructureDef[] Structures;
         public readonly Int2[] ShoreSlots;
 
-        IsleLayout(string name, string[] rowsNorthToSouth)
+        IsleLayout(IsleInfo info, string[] rowsNorthToSouth)
         {
-            Name = name;
+            Info = info;
+            Name = info.Name;
             Height = rowsNorthToSouth.Length;
             Width = rowsNorthToSouth[0].Length;
             Tiles = new TileKind[Width * Height];
@@ -55,6 +69,8 @@ namespace DinoWorlds.Sim
                     }
                     Tiles[y * Width + x] = t;
                     if (c == 'T') structures.Add(new StructureDef { Kind = StructureKind.PeckTower, X = x, Y = y, Size = 1 });
+                    else if (c == 'F') structures.Add(new StructureDef { Kind = StructureKind.FanSpitter, X = x, Y = y, Size = 1 });
+                    else if (c == 'B') structures.Add(new StructureDef { Kind = StructureKind.BoulderNest, X = x, Y = y, Size = 1 });
                     else if (c == 'H') structures.Add(new StructureDef { Kind = StructureKind.SpikeHedge, X = x, Y = y, Size = 1 });
                     else if (c == 'R' && !heartPlaced)
                     {
@@ -65,7 +81,7 @@ namespace DinoWorlds.Sim
                 }
             }
             if (!heartPlaced) throw new ArgumentException("Isle has no Roost Heart");
-            // Stable ids: heart first, then towers, then hedges, each in scan order.
+            // Stable ids: heart first, then each defense kind, then hedges, each in scan order.
             structures.Sort((a, b) =>
             {
                 int k = ((int)a.Kind).CompareTo((int)b.Kind);
@@ -88,6 +104,10 @@ namespace DinoWorlds.Sim
             return -1;
         }
 
+        public int Count(StructureKind k) { int n = 0; foreach (var s in Structures) if (s.Kind == k) n++; return n; }
+
+        public int DefenseCount { get { int n = 0; foreach (var s in Structures) if (Rules.IsDefense(s.Kind)) n++; return n; } }
+
         /// <summary>Stable hash of the layout itself (terrain + structures + slots).</summary>
         public ulong LayoutHash()
         {
@@ -100,8 +120,8 @@ namespace DinoWorlds.Sim
         }
 
         // Legend: ~ water, . sand, s shore landing slot (sand), , grass, # rock,
-        //         T Peck Tower, H Spike Hedge, R Roost Heart (2x2). North is the top row.
-        static readonly string[] SunscaleCoveRows =
+        //         T Peck Tower, F Fan Spitter, B Boulder Nest, H Spike Hedge, R Roost Heart (2x2). North is the top row.
+        static readonly string[] DriftwoodCoveRows =
         {
             "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
             "~~~~~~~~~~,,,,,,,,,,,,,,~~~~~~~~",
@@ -109,7 +129,7 @@ namespace DinoWorlds.Sim
             "~~~~~,,,,,,,,,,,,,,,,,,,,,,,,~~~",
             "~~~~,,,,,##,,,,,,T,,,,,,,,,,,,~~",
             "~~~,,,,,,##,,,,HHHHHHHHH,,,T,,~~",
-            "~~~.,,,,,,,,,,,H,,,,,,,H,,,,,,~~",
+            "~~~.,,,,,,,,,,,H,T,,,,,H,,,,,,~~",
             "~~s.,,,,,,,,,T,H,,,RR,,H,,,,,,~~",
             "~~..,,,,,,,,,,,,,,,RR,,H,,,,,,~~",
             "~~s.,,,,,,,,,,,H,,,,,,,H,T,,,,~~",
@@ -118,7 +138,7 @@ namespace DinoWorlds.Sim
             "~~..,,,,,,,,,T,,,,,,,,,,,,#,,,~~",
             "~~~.,,,,,,,,,,,,,HHHHHH,,,#,,,~~",
             "~~~.,,,,,,##,,,,,,,,,,,,,,,,,~~~",
-            "~~~~.,,,,,,,,,,,,,,,T,,,,,,,,~~~",
+            "~~~~.,,,,,,,,,,,,,,,,T,,,,,,,~~~",
             "~~~~.,,,,,,,,,,,,,,,,,,,,,,,.~~~",
             "~~~~~..,,,,,,,,,,,,,,,,,,,,..~~~",
             "~~~~~~......................~~~~",
@@ -127,8 +147,123 @@ namespace DinoWorlds.Sim
             "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
         };
 
-        /// <summary>M1's single fixed enemy isle.</summary>
-        public static IsleLayout SunscaleCove() { return new IsleLayout("Sunscale Cove", SunscaleCoveRows); }
+        static readonly string[] CoralShallowsRows =
+        {
+            "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+            "~~~~~~~~~~~,,,,,,,,,,,~~~~~~~~~~",
+            "~~~~~~~~,,,,,,,,,,,,,,,,,~~~~~~~",
+            "~~~~~~,,,,,,,,T,,,,,,,,,,,~~~~~~",
+            "~~~~~,,,,##,,,,,,,,,,,,,,,,.~~~~",
+            "~~~~,,,,,##,,HHHHHHHH,,,,,,.s~~~",
+            "~~~~,,,,,,,,,H,,,,,,H,,F,,,..~~~",
+            "~~~,,,,F,,,,,H,,RR,,H,,,,,,.s~~~",
+            "~~~,,,,,,,,,,H,,RR,,H,,,,,,..~~~",
+            "~~~,,,,,,,,,,H,,,,,,H,,T,,,.s~~~",
+            "~~~,,,,,,,,,,HHH,,HHH,,,,,,..~~~",
+            "~~~,,T,,,,,,,,,,,,,,,,,,#,,.s~~~",
+            "~~~,,,,,,,,,,,,,,,,,,,,,#,,..~~~",
+            "~~~~,,,,,,,,,,T,,,,,,,F,,,.s~~~~",
+            "~~~~,,,,,,,,,,,,,,,,,,,,,,..~~~~",
+            "~~~~~,,,,,,,,,,,,,,,,,,,,,.~~~~~",
+            "~~~~~~..,,,,,,,,,,,,,,,,..~~~~~~",
+            "~~~~~~~...................~~~~~~",
+            "~~~~~~~~s..s..s..s..s..s.~~~~~~~",
+            "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+            "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+            "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+        };
+
+        static readonly string[] PinecrestRidgeRows =
+        {
+            "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+            "~~~~~~~~~,,,,,,,,,,,,,,,,~~~~~~~",
+            "~~~~~~,,,,,,,,,,,,,,,,,,,,,~~~~~",
+            "~~~~,,,,,,,,,,,B,,,,,,,,,,,,~~~~",
+            "~~~,,,,,,,T,,,,,,,,,,,,T,,,,,~~~",
+            "~~.,,,,,,,,,,HHH,,,,HHH,,,,,,,~~",
+            "~s.,,,,,,,,,,H,,,RR,,,H,,,,,,,~~",
+            "~~.,,,,,,,,,,H,,,RR,,,H,,,B,,,~~",
+            "~s.,,,,,,F,,,H,,,,,,,,H,,,,,,,~~",
+            "~~.,,,,,,,,,,HHHH,,HHHH,,,,,,,~~",
+            "~s.,,,,,,,,,,,,,,,,,,,,,,,,,,,~~",
+            "~~.,,,####,,,,,####,,,,,####,,~~",
+            "~s.,,,####,,F,,####,,T,,####,,~~",
+            "~~.,,,,,,,,,,,,,,,,,,,,,,,,,,,~~",
+            "~~~.,,,,,,,,,,,,,,,,,,,,,,,,,~~~",
+            "~~~~.,,,,,,,,,,,,,,,,,,,,,,,.~~~",
+            "~~~~~..,,,,,,,,,,,,,,,,,,,,..~~~",
+            "~~~~~~......................~~~~",
+            "~~~~~~.s..s..s..s..s..s..s..~~~~",
+            "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+            "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+            "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+        };
+
+        static readonly string[] EmberCalderaRows =
+        {
+            "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+            "~~~~~~~~~~~~.s..s..s.~~~~~~~~~~~",
+            "~~~~~~~~,,,,,,,,,,,,,,,,,~~~~~~~",
+            "~~~~~,,,,,,T,,,,,,,,,,B,,,,~~~~~",
+            "~~~~,,,,,,,,,,,,,,,,,,,,,,,,~~~~",
+            "~~~,,,,,########,,#######,,,,~~~",
+            "~~~,,,,,#,,,,,,,,,,,,,,,#,,,,.~~",
+            "~~~,,T,,#,,F,,HHHHHH,,,,#,,,,s~~",
+            "~~~,,,,,#,,,,,H,,,,H,,T,#,,,,.~~",
+            "~~.,,,,,,,,,,,H,RR,H,,,,,,,,,s~~",
+            "~s.,,,,,,,,,,,H,RR,H,,,,,,,,,.~~",
+            "~~.,,,,,#,,B,,H,,,,H,,,,#,F,,s~~",
+            "~s.,,,,,#,,,,,HH,,HH,,,,#,,,,.~~",
+            "~~.,,,,,#,,,,,,,,,,,,F,,#,,,,~~~",
+            "~s.,,,,,########,,#######,,,,~~~",
+            "~~~,,,,,,,,,,,,,,,,,,,,,,,,,,~~~",
+            "~~~~,,,,,T,,,,,,,,,,,,,T,,,,~~~~",
+            "~~~~~..,,,,,,,,,,,,,,,,,,,..~~~~",
+            "~~~~~~......................~~~~",
+            "~~~~~~~..s..s..s..s..s..s..~~~~~",
+            "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+            "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+        };
+
+        public const int IsleCount = 4;
+
+        static readonly IsleInfo[] Infos =
+        {
+            new IsleInfo { Id = 0, HeartHp = 7000, Name = "Driftwood Cove", Band = "Shore", BandNumber = 1, LootAmber = 400, LootShards = 30,
+                Blurb = "Peck Towers and a hedge ring. Two beaches." },
+            new IsleInfo { Id = 1, HeartHp = 9000, Name = "Coral Shallows", Band = "Shore", BandNumber = 2, LootAmber = 550, LootShards = 40,
+                Blurb = "Fan Spitters punish raptor swarms. South and east beaches." },
+            new IsleInfo { Id = 2, HeartHp = 10000, Name = "Pinecrest Ridge", Band = "Ridge", BandNumber = 1, LootAmber = 800, LootShards = 60,
+                Blurb = "A rock ridge with three passes. Boulder Nests hunt tanks." },
+            new IsleInfo { Id = 3, HeartHp = 12000, Name = "Ember Caldera", Band = "Caldera", BandNumber = 1, LootAmber = 1200, LootShards = 90,
+                Blurb = "A walled crater with every defense. Beaches on all sides." },
+        };
+
+        public static IsleInfo InfoOf(int id) { return Infos[id]; }
+
+        /// <summary>The four fixed enemy isles of M2, by id (0..3). The home roost is never a battle map.</summary>
+        public static IsleLayout ById(int id)
+        {
+            switch (id)
+            {
+                case 0: return new IsleLayout(Infos[0], DriftwoodCoveRows);
+                case 1: return new IsleLayout(Infos[1], CoralShallowsRows);
+                case 2: return new IsleLayout(Infos[2], PinecrestRidgeRows);
+                case 3: return new IsleLayout(Infos[3], EmberCalderaRows);
+                default: throw new ArgumentOutOfRangeException("id");
+            }
+        }
+
+        /// <summary>A hand-written test isle (EditMode tests only; never a raid target in the game).</summary>
+        public static IsleLayout Custom(string name, string[] rowsNorthToSouth, int heartHp)
+        {
+            return new IsleLayout(new IsleInfo { Id = -1, Name = name, Band = "Test", BandNumber = 0, HeartHp = heartHp }, rowsNorthToSouth);
+        }
+
+        public static IsleLayout DriftwoodCove() { return ById(0); }
+        public static IsleLayout CoralShallows() { return ById(1); }
+        public static IsleLayout PinecrestRidge() { return ById(2); }
+        public static IsleLayout EmberCaldera() { return ById(3); }
     }
 
     public struct Int2

@@ -5,7 +5,7 @@ namespace DinoWorlds.EditorTools
     /// <summary>Import settings for the reboot sample pack: static meshes, crisp UI card art.</summary>
     public sealed class SamplePackImport : AssetPostprocessor
     {
-        public override uint GetVersion() => 2;
+        public override uint GetVersion() => 3;
 
         void OnPreprocessModel()
         {
@@ -39,7 +39,7 @@ namespace DinoWorlds.EditorTools
         {
             if (!assetPath.StartsWith("Assets/DinoWorlds/Audio/")) return;
             var a = (AudioImporter)assetImporter;
-            a.loadInBackground = assetPath.EndsWith("home_roost_loop.ogg");
+            a.loadInBackground = false; // background-loaded loops log "length of sound not loaded" warnings on WebGL
         }
     }
 }
