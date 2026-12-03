@@ -3,13 +3,60 @@ using System.Collections.Generic;
 
 namespace DinoWorlds.Sim
 {
-    public enum Outcome : byte { Running, Win, LoseWipedOut, LoseTimeUp }
+    public enum Outcome : byte { Running, Win, LoseWipedOut, LoseTimeUp, LoseStalled }
+
+    /// <summary>Which species the player can field and at what level, plus the flock space cap (from the roost).</summary>
+    public sealed class Roster
+    {
+        public readonly bool[] Unlocked = new bool[Rules.SpeciesCount];
+        public readonly int[] Level = new int[Rules.SpeciesCount];
+        public int PopulationCap;
+
+        public Roster() { for (int i = 0; i < Level.Length; i++) Level[i] = 1; PopulationCap = Rules.StarterPopulationCap; }
+
+        /// <summary>A new roost: Velociraptor and Ankylosaurus at level 1, 12 flock space.</summary>
+        public static Roster Starter()
+        {
+            var r = new Roster();
+            r.Unlocked[(int)DinoKind.Velociraptor] = true;
+            r.Unlocked[(int)DinoKind.Ankylosaurus] = true;
+            return r;
+        }
+
+        /// <summary>Every species at one level (tests, QA presets).</summary>
+        public static Roster All(int level = 1, int cap = Rules.MaxPopulationCap)
+        {
+            var r = new Roster { PopulationCap = cap };
+            for (int i = 0; i < Rules.SpeciesCount; i++) { r.Unlocked[i] = true; r.Level[i] = level; }
+            return r;
+        }
+
+        /// <summary>What a roost with this Hatchery level fields, every species at one level (QA presets, tests).</summary>
+        public static Roster ForHatchery(int hatchery, int level)
+        {
+            var r = new Roster { PopulationCap = Rules.StarterPopulationCap + 2 * (hatchery - 1) };
+            for (int i = 0; i < Rules.SpeciesCount; i++) { r.Unlocked[i] = Roost.HatcheryLevelFor((DinoKind)i) <= hatchery; r.Level[i] = level; }
+            return r;
+        }
+
+        public bool Has(DinoKind k) { return Unlocked[(int)k]; }
+        public int LevelOf(DinoKind k) { return Level[(int)k]; }
+
+        public Roster Clone()
+        {
+            var r = new Roster { PopulationCap = PopulationCap };
+            Array.Copy(Unlocked, r.Unlocked, Unlocked.Length);
+            Array.Copy(Level, r.Level, Level.Length);
+            return r;
+        }
+    }
 
     public sealed class Craft
     {
         public int Slot;                                   // index into IsleLayout.ShoreSlots
         public readonly List<DinoKind> Load = new List<DinoKind>();
         public Craft Clone() { var c = new Craft { Slot = Slot }; c.Load.AddRange(Load); return c; }
+        public int Space { get { int n = 0; foreach (var k in Load) n += Rules.Space(k); return n; } }
     }
 
     /// <summary>The player's pre-raid plan: where craft land and who rides in each.</summary>
@@ -17,7 +64,11 @@ namespace DinoWorlds.Sim
     {
         public readonly List<Craft> Crafts = new List<Craft>();
 
+        /// <summary>Number of dinos.</summary>
         public int Population { get { int n = 0; foreach (var c in Crafts) n += c.Load.Count; return n; } }
+
+        /// <summary>Flock space used (Velociraptor 1, Ankylosaurus 2, Dilophosaurus 2, Tyrannosaurus 4).</summary>
+        public int Space { get { int n = 0; foreach (var c in Crafts) n += c.Space; return n; } }
 
         public Deployment Clone() { var d = new Deployment(); foreach (var c in Crafts) d.Crafts.Add(c.Clone()); return d; }
 
@@ -30,10 +81,22 @@ namespace DinoWorlds.Sim
             return true;
         }
 
-        public bool TryAddDino(int craft, DinoKind kind)
+        public enum AddResult : byte { Ok, NoCraft, Locked, CraftFull, FlockFull, KindLimit }
+
+        public AddResult CheckAdd(int craft, DinoKind kind, Roster roster)
         {
-            if (craft < 0 || craft >= Crafts.Count) return false;
-            if (Crafts[craft].Load.Count >= Rules.CraftCapacity || Population >= Rules.PopulationCap) return false;
+            if (craft < 0 || craft >= Crafts.Count) return AddResult.NoCraft;
+            if (!roster.Has(kind)) return AddResult.Locked;
+            int s = Rules.Space(kind);
+            if (Crafts[craft].Space + s > Rules.CraftSpace) return AddResult.CraftFull;
+            if (Space + s > roster.PopulationCap) return AddResult.FlockFull;
+            if (Count(kind) >= Rules.MaxPerRaid(kind)) return AddResult.KindLimit;
+            return AddResult.Ok;
+        }
+
+        public bool TryAddDino(int craft, DinoKind kind, Roster roster)
+        {
+            if (CheckAdd(craft, kind, roster) != AddResult.Ok) return false;
             Crafts[craft].Load.Add(kind);
             return true;
         }
@@ -64,15 +127,17 @@ namespace DinoWorlds.Sim
             return true;
         }
 
-        public bool IsValid(IsleLayout isle)
+        public bool IsValid(IsleLayout isle, Roster roster)
         {
-            if (Crafts.Count == 0 || Crafts.Count > Rules.MaxCraft || Population == 0 || Population > Rules.PopulationCap) return false;
+            if (Crafts.Count == 0 || Crafts.Count > Rules.MaxCraft || Population == 0 || Space > roster.PopulationCap) return false;
             for (int i = 0; i < Crafts.Count; i++)
             {
                 var c = Crafts[i];
-                if (c.Slot < 0 || c.Slot >= isle.ShoreSlots.Length || c.Load.Count == 0 || c.Load.Count > Rules.CraftCapacity) return false;
+                if (c.Slot < 0 || c.Slot >= isle.ShoreSlots.Length || c.Load.Count == 0 || c.Space > Rules.CraftSpace) return false;
+                foreach (var k in c.Load) if (!roster.Has(k)) return false;
                 for (int j = 0; j < i; j++) if (Crafts[j].Slot == c.Slot) return false;
             }
+            for (int k = 0; k < Rules.SpeciesCount; k++) if (Count((DinoKind)k) > Rules.MaxPerRaid((DinoKind)k)) return false;
             return true;
         }
 
@@ -82,7 +147,7 @@ namespace DinoWorlds.Sim
             foreach (var c in Crafts)
             {
                 var s = "slot" + c.Slot + ":";
-                foreach (var k in c.Load) s += k == DinoKind.Velociraptor ? "V" : "A";
+                foreach (var k in c.Load) s += Rules.Letter(k);
                 parts.Add(s);
             }
             return string.Join(" ", parts.ToArray());
@@ -93,6 +158,8 @@ namespace DinoWorlds.Sim
     {
         public int Id;
         public DinoKind Kind;
+        public int Level;
+        public Rules.DinoStats Stats;  // derived from Kind + Level
         public int Hp, MaxHp;
         public int X, Y;               // milli-tiles
         public int Tile;               // last reached tile index
@@ -102,6 +169,7 @@ namespace DinoWorlds.Sim
         public int Target = -1;        // structure id
         public int Cooldown;
         public int SpawnTick;
+        public int Craft;              // index of the craft it rode in
         public bool Spawned, Alive;
         public int RepathWait;
         public int Facing;             // 0..7, cosmetic hint for the view
@@ -117,7 +185,14 @@ namespace DinoWorlds.Sim
         public int CenterY { get { return Def.Y * 1000 + Def.Size * 500; } }
     }
 
-    public enum SimEventType : byte { DinoStrike, TowerShot, HedgePrick, StructureDown, DinoDown, DinoLanded }
+    /// <summary>A lobbed Boulder Nest shot in flight. It lands where its target is at impact time.</summary>
+    public struct Boulder
+    {
+        public int Source, Target, ImpactTick, Damage;
+        public int X, Y;               // last known target position
+    }
+
+    public enum SimEventType : byte { DinoStrike, TowerShot, HedgePrick, StructureDown, DinoDown, DinoLanded, DinoSpit, FanSpit, BoulderLaunch, BoulderImpact }
 
     public struct SimEvent
     {
@@ -128,27 +203,34 @@ namespace DinoWorlds.Sim
 
     /// <summary>
     /// The autonomous fight. Integer-only, fixed-tick, stable iteration order (by id): the same
-    /// layout + deployment always produce the same tick-by-tick state.
+    /// layout + deployment + roster always produce the same tick-by-tick state.
     /// </summary>
     public sealed class Battle
     {
         public readonly IsleLayout Isle;
         public readonly Deployment Plan;
+        public readonly Roster Roster;
         public readonly List<Unit> Units = new List<Unit>();
         public readonly StructureState[] Structures;
+        public readonly List<Boulder> Boulders = new List<Boulder>();
         public readonly List<SimEvent> Events = new List<SimEvent>();   // events of the latest tick
         public int Tick { get; private set; }
         public Outcome Outcome { get; private set; }
         public int HeartId { get; private set; }
+        public int LastDamageTick { get; private set; }
 
         readonly int[] _tileStructure;
         readonly Pathfinder _pf;
         readonly Func<int, bool> _blocked;
         readonly Func<int, int> _penalty;
+        readonly Func<int, bool> _goal;
+        int _goalTarget;
+        long _goalRangeSq;
 
-        public Battle(IsleLayout isle, Deployment plan)
+        public Battle(IsleLayout isle, Deployment plan, Roster roster = null)
         {
-            if (!plan.IsValid(isle)) throw new ArgumentException("Invalid deployment: " + plan.Describe());
+            Roster = roster != null ? roster.Clone() : Roster.All();
+            if (!plan.IsValid(isle, Roster)) throw new ArgumentException("Invalid deployment: " + plan.Describe());
             Isle = isle;
             Plan = plan.Clone();
             _pf = new Pathfinder(isle.Width, isle.Height);
@@ -158,7 +240,7 @@ namespace DinoWorlds.Sim
             for (int i = 0; i < Structures.Length; i++)
             {
                 var d = isle.Structures[i];
-                int hp = Rules.StructureHp(d.Kind);
+                int hp = d.Kind == StructureKind.RoostHeart && isle.Info.HeartHp > 0 ? isle.Info.HeartHp : Rules.StructureHp(d.Kind);
                 Structures[i] = new StructureState { Def = d, Hp = hp, MaxHp = hp, Cooldown = 0 };
                 if (d.Kind == StructureKind.RoostHeart) HeartId = i;
                 for (int y = d.Y; y < d.Y + d.Size; y++)
@@ -167,6 +249,7 @@ namespace DinoWorlds.Sim
             }
             _blocked = IsBlocked;
             _penalty = Penalty;
+            _goal = IsGoal;
 
             int id = 0;
             for (int c = 0; c < Plan.Crafts.Count; c++)
@@ -175,10 +258,12 @@ namespace DinoWorlds.Sim
                 var slot = isle.ShoreSlots[craft.Slot];
                 for (int j = 0; j < craft.Load.Count; j++)
                 {
-                    var st = Rules.Stats(craft.Load[j]);
+                    var kind = craft.Load[j];
+                    int lv = Roster.LevelOf(kind);
+                    var st = Rules.Stats(kind, lv);
                     Units.Add(new Unit
                     {
-                        Id = id++, Kind = craft.Load[j], Hp = st.Hp, MaxHp = st.Hp,
+                        Id = id++, Kind = kind, Level = lv, Stats = st, Hp = st.Hp, MaxHp = st.Hp, Craft = c,
                         X = slot.X * 1000 + 500, Y = slot.Y * 1000 + 500, Tile = slot.Y * isle.Width + slot.X,
                         SpawnTick = Rules.LandingDelayTicks + j * Rules.StaggerTicks,
                     });
@@ -189,6 +274,7 @@ namespace DinoWorlds.Sim
         public StructureState Heart { get { return Structures[HeartId]; } }
         public bool Finished { get { return Outcome != Outcome.Running; } }
         public float Seconds { get { return Tick / (float)Rules.TickHz; } }
+        public bool IsWin { get { return Outcome == Outcome.Win; } }
 
         bool IsBlocked(int i)
         {
@@ -235,22 +321,17 @@ namespace DinoWorlds.Sim
             for (int s = 0; s < Structures.Length; s++)
             {
                 var st = Structures[s];
-                if (st.Def.Kind != StructureKind.PeckTower || !st.Alive) continue;
+                if (!st.Alive || !Rules.IsDefense(st.Def.Kind)) continue;
                 if (st.Cooldown > 0) { st.Cooldown--; continue; }
-                Unit best = null; long bestD = long.MaxValue;
-                for (int u = 0; u < Units.Count; u++)
+                switch (st.Def.Kind)
                 {
-                    var unit = Units[u];
-                    if (!unit.Alive) continue;
-                    long dx = unit.X - st.CenterX, dy = unit.Y - st.CenterY;
-                    long d2 = dx * dx + dy * dy;
-                    if (d2 <= Rules.TowerRangeSq && d2 < bestD) { bestD = d2; best = unit; }
+                    case StructureKind.PeckTower: FirePeck(s, st); break;
+                    case StructureKind.FanSpitter: FireFan(s, st); break;
+                    case StructureKind.BoulderNest: FireBoulder(s, st); break;
                 }
-                if (best == null) continue;
-                st.Cooldown = Rules.TowerCooldown;
-                Events.Add(new SimEvent { Type = SimEventType.TowerShot, Source = s, Target = best.Id, Ax = st.CenterX, Ay = st.CenterY, Bx = best.X, By = best.Y });
-                DamageUnit(best, Rules.TowerDamage);
             }
+
+            LandBoulders();
 
             if (!Heart.Alive) Outcome = Outcome.Win;
             else
@@ -258,11 +339,110 @@ namespace DinoWorlds.Sim
                 bool anyLeft = false;
                 for (int u = 0; u < Units.Count; u++) if (!Units[u].Spawned || Units[u].Alive) { anyLeft = true; break; }
                 if (!anyLeft) Outcome = Outcome.LoseWipedOut;
+                else if (Tick - Math.Max(LastDamageTick, Rules.LandingDelayTicks) >= Rules.StallTicks) Outcome = Outcome.LoseStalled;
                 else if (Tick >= Rules.MaxRaidTicks) Outcome = Outcome.LoseTimeUp;
             }
         }
 
         public void RunToEnd() { while (!Finished) Step(); }
+
+        static long Dist2(int ax, int ay, int bx, int by) { long dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; }
+
+        void FirePeck(int s, StructureState st)
+        {
+            var ds = Rules.Defense(st.Def.Kind);
+            long r2 = (long)ds.Range * ds.Range;
+            Unit best = null; long bestD = long.MaxValue;
+            for (int u = 0; u < Units.Count; u++)
+            {
+                var unit = Units[u];
+                if (!unit.Alive) continue;
+                long d2 = Dist2(unit.X, unit.Y, st.CenterX, st.CenterY);
+                if (d2 <= r2 && d2 < bestD) { bestD = d2; best = unit; }
+            }
+            if (best == null) return;
+            st.Cooldown = ds.Cooldown;
+            Events.Add(new SimEvent { Type = SimEventType.TowerShot, Source = s, Target = best.Id, Ax = st.CenterX, Ay = st.CenterY, Bx = best.X, By = best.Y });
+            DamageUnit(best, ds.Damage);
+        }
+
+        /// <summary>Fan Spitter: aims at the dino with the most Velociraptors around it, splashing everyone near the impact.</summary>
+        void FireFan(int s, StructureState st)
+        {
+            var ds = Rules.Defense(st.Def.Kind);
+            long r2 = (long)ds.Range * ds.Range, sp2 = (long)ds.Splash * ds.Splash;
+            Unit best = null; int bestScore = -1; long bestD = long.MaxValue;
+            for (int u = 0; u < Units.Count; u++)
+            {
+                var unit = Units[u];
+                if (!unit.Alive) continue;
+                long d2 = Dist2(unit.X, unit.Y, st.CenterX, st.CenterY);
+                if (d2 > r2) continue;
+                int score = 0;
+                for (int v = 0; v < Units.Count; v++)
+                {
+                    var o = Units[v];
+                    if (o.Alive && o.Kind == DinoKind.Velociraptor && Dist2(o.X, o.Y, unit.X, unit.Y) <= sp2) score++;
+                }
+                if (score > bestScore || (score == bestScore && d2 < bestD)) { bestScore = score; bestD = d2; best = unit; }
+            }
+            if (best == null) return;
+            st.Cooldown = ds.Cooldown;
+            int cx = best.X, cy = best.Y;
+            Events.Add(new SimEvent { Type = SimEventType.FanSpit, Source = s, Target = best.Id, Ax = st.CenterX, Ay = st.CenterY, Bx = cx, By = cy });
+            for (int v = 0; v < Units.Count; v++)
+            {
+                var o = Units[v];
+                if (o.Alive && Dist2(o.X, o.Y, cx, cy) <= sp2) DamageUnit(o, ds.Damage);
+            }
+        }
+
+        /// <summary>Boulder Nest: lobs a slow boulder at tanks and heavies first; cannot hit point-blank.</summary>
+        void FireBoulder(int s, StructureState st)
+        {
+            var ds = Rules.Defense(st.Def.Kind);
+            long r2 = (long)ds.Range * ds.Range, min2 = (long)ds.MinRange * ds.MinRange;
+            Unit best = null; bool bestHeavy = false; long bestD = long.MaxValue;
+            for (int u = 0; u < Units.Count; u++)
+            {
+                var unit = Units[u];
+                if (!unit.Alive) continue;
+                long d2 = Dist2(unit.X, unit.Y, st.CenterX, st.CenterY);
+                if (d2 > r2 || d2 < min2) continue;
+                bool heavy = unit.Kind == DinoKind.Ankylosaurus || unit.Kind == DinoKind.Tyrannosaurus;
+                if ((heavy && !bestHeavy) || (heavy == bestHeavy && d2 < bestD)) { best = unit; bestHeavy = heavy; bestD = d2; }
+            }
+            if (best == null) return;
+            st.Cooldown = ds.Cooldown;
+            Boulders.Add(new Boulder { Source = s, Target = best.Id, ImpactTick = Tick + ds.Flight, Damage = ds.Damage, X = best.X, Y = best.Y });
+            Events.Add(new SimEvent { Type = SimEventType.BoulderLaunch, Source = s, Target = best.Id, Ax = st.CenterX, Ay = st.CenterY, Bx = best.X, By = best.Y });
+        }
+
+        void LandBoulders()
+        {
+            for (int i = 0; i < Boulders.Count; i++)
+            {
+                var b = Boulders[i];
+                var t = Units[b.Target];
+                if (t.Alive) { b.X = t.X; b.Y = t.Y; Boulders[i] = b; }
+            }
+            int k = 0;
+            while (k < Boulders.Count)
+            {
+                var b = Boulders[k];
+                if (b.ImpactTick > Tick) { k++; continue; }
+                Boulders.RemoveAt(k);
+                var ds = Rules.Defense(StructureKind.BoulderNest);
+                long sp2 = (long)ds.Splash * ds.Splash;
+                Events.Add(new SimEvent { Type = SimEventType.BoulderImpact, Source = b.Source, Target = b.Target, Bx = b.X, By = b.Y });
+                for (int v = 0; v < Units.Count; v++)
+                {
+                    var o = Units[v];
+                    if (!o.Alive) continue;
+                    if (o.Id == b.Target || Dist2(o.X, o.Y, b.X, b.Y) <= sp2) DamageUnit(o, o.Id == b.Target ? b.Damage : b.Damage / 2);
+                }
+            }
+        }
 
         void DamageUnit(Unit unit, int dmg)
         {
@@ -279,6 +459,7 @@ namespace DinoWorlds.Sim
             var st = Structures[s];
             if (!st.Alive) return;
             st.Hp -= dmg;
+            LastDamageTick = Tick;
             if (st.Hp <= 0)
             {
                 st.Hp = 0;
@@ -288,29 +469,37 @@ namespace DinoWorlds.Sim
 
         int ChooseTarget(Unit unit)
         {
+            var pref = unit.Stats.Pref;
             int best = -1; long bestD = long.MaxValue;
-            bool wantTower = unit.Kind == DinoKind.Ankylosaurus;
             for (int pass = 0; pass < 2 && best < 0; pass++)
             {
+                bool filter = pass == 0 && pref != TargetPref.Nearest;
                 for (int s = 0; s < Structures.Length; s++)
                 {
                     var st = Structures[s];
                     if (!st.Alive || st.Def.Kind == StructureKind.SpikeHedge) continue;
-                    if (pass == 0 && wantTower && st.Def.Kind != StructureKind.PeckTower) continue;
-                    long dx = unit.X - st.CenterX, dy = unit.Y - st.CenterY;
-                    long d2 = dx * dx + dy * dy;
+                    if (filter)
+                    {
+                        if (pref == TargetPref.Defenses && !Rules.IsDefense(st.Def.Kind)) continue;
+                        if (pref == TargetPref.Heart && st.Def.Kind != StructureKind.RoostHeart) continue;
+                    }
+                    long d2 = Dist2(unit.X, unit.Y, st.CenterX, st.CenterY);
                     if (d2 < bestD) { bestD = d2; best = s; }
                 }
-                if (!wantTower) break;
             }
             return best;
         }
 
-        bool IsGoalFor(int tile, int s)
+        bool IsGoal(int tile)
         {
             if (IsBlocked(tile) || HedgeAt(tile) >= 0) return false;
-            var d = Structures[s].Def;
+            var d = Structures[_goalTarget].Def;
             int x = tile % Isle.Width, y = tile / Isle.Width;
+            if (_goalRangeSq > 0)
+            {
+                var st = Structures[_goalTarget];
+                return Dist2(x * 1000 + 500, y * 1000 + 500, st.CenterX, st.CenterY) <= _goalRangeSq;
+            }
             int dx = x < d.X ? d.X - x : (x >= d.X + d.Size ? x - (d.X + d.Size - 1) : 0);
             int dy = y < d.Y ? d.Y - y : (y >= d.Y + d.Size ? y - (d.Y + d.Size - 1) : 0);
             return Math.Max(dx, dy) == 1;
@@ -321,8 +510,9 @@ namespace DinoWorlds.Sim
             unit.Target = ChooseTarget(unit);
             unit.Path.Clear(); unit.PathIdx = 0;
             if (unit.Target < 0) return;
-            int target = unit.Target;
-            bool ok = _pf.Find(unit.Tile, _blocked, _penalty, t => IsGoalFor(t, target), unit.Path);
+            _goalTarget = unit.Target;
+            _goalRangeSq = (long)unit.Stats.Range * unit.Stats.Range;
+            bool ok = _pf.Find(unit.Tile, _blocked, _penalty, _goal, unit.Path);
             if (!ok) { unit.Target = -1; unit.RepathWait = 10; }
             // snap back onto the tile centre we are leaving from
             unit.SegProg = 0;
@@ -339,7 +529,7 @@ namespace DinoWorlds.Sim
                 Retarget(unit);
                 if (unit.Target < 0) return;
             }
-            var stats = Rules.Stats(unit.Kind);
+            var stats = unit.Stats;
 
             if (unit.PathIdx < unit.Path.Count)
             {
@@ -390,13 +580,13 @@ namespace DinoWorlds.Sim
                 return;
             }
 
-            // arrived next to the target
+            // arrived next to (or in range of) the target
             var tgt = Structures[unit.Target];
             unit.Facing = FacingOf(tgt.CenterX - unit.X, tgt.CenterY - unit.Y);
             if (unit.Cooldown == 0)
             {
                 unit.Cooldown = stats.Cooldown;
-                Events.Add(new SimEvent { Type = SimEventType.DinoStrike, Source = unit.Id, Target = unit.Target, Ax = unit.X, Ay = unit.Y, Bx = tgt.CenterX, By = tgt.CenterY });
+                Events.Add(new SimEvent { Type = stats.Range > 0 ? SimEventType.DinoSpit : SimEventType.DinoStrike, Source = unit.Id, Target = unit.Target, Ax = unit.X, Ay = unit.Y, Bx = tgt.CenterX, By = tgt.CenterY });
                 DamageStructure(unit.Target, stats.Damage * stats.StructureDamagePct / 100);
             }
         }
@@ -418,13 +608,14 @@ namespace DinoWorlds.Sim
         public ulong StateHash()
         {
             var h = new Fnv64();
-            h.Add(Tick); h.Add((int)Outcome);
+            h.Add(Tick); h.Add((int)Outcome); h.Add(LastDamageTick);
             foreach (var u in Units)
             {
-                h.Add(u.Id); h.Add((int)u.Kind); h.Add(u.Hp); h.Add(u.X); h.Add(u.Y); h.Add(u.Tile);
+                h.Add(u.Id); h.Add((int)u.Kind); h.Add(u.Level); h.Add(u.Hp); h.Add(u.X); h.Add(u.Y); h.Add(u.Tile);
                 h.Add(u.Target); h.Add(u.PathIdx); h.Add(u.SegProg); h.Add(u.Cooldown); h.Add(u.Alive ? 1 : 0); h.Add(u.Spawned ? 1 : 0);
             }
             foreach (var s in Structures) { h.Add(s.Hp); h.Add(s.Cooldown); }
+            foreach (var b in Boulders) { h.Add(b.Source); h.Add(b.Target); h.Add(b.ImpactTick); h.Add(b.X); h.Add(b.Y); }
             return h.Value;
         }
 
@@ -434,6 +625,8 @@ namespace DinoWorlds.Sim
             foreach (var s in Structures) if (!s.Alive && (includeHedges || s.Def.Kind != StructureKind.SpikeHedge)) n++;
             return n;
         }
+
+        public int DefensesDestroyed { get { int n = 0; foreach (var s in Structures) if (!s.Alive && Rules.IsDefense(s.Def.Kind)) n++; return n; } }
 
         public int DinosAlive { get { int n = 0; foreach (var u in Units) if (u.Alive || !u.Spawned) n++; return n; } }
     }

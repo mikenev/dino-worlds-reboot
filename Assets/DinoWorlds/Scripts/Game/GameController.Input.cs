@@ -1,0 +1,320 @@
+using UnityEngine;
+using DinoWorlds.Sim;
+
+namespace DinoWorlds.Game
+{
+    public sealed partial class GameController
+    {
+        // Home selection state (view-only; spends go through Roost)
+        public Building Selected { get; private set; }
+        public bool Moving { get; private set; }
+        DinoKind _focusKind = DinoKind.Velociraptor;
+
+        readonly TouchGestures _gestures = new TouchGestures();
+        readonly TouchMouseFilter _mouseFilter = new TouchMouseFilter();
+        readonly TouchGestures.Finger[] _fingers = new TouchGestures.Finger[4];
+        Vector2 _hoverGui = new Vector2(-1, -1);   // last pointer position, GUI coords (top-left origin)
+        bool _hoverValid, _touchMoved, _touchPinched;
+        int _qaFingers, _qaTouches;
+
+        // a click/tap that landed on UI this frame, consumed by the matching Button during the next Repaint
+        bool _uiClick;
+        Vector2 _uiClickPos;
+
+        void HandleInput(float now)
+        {
+            // ---- touch first (QA M2: touch controls). Emulated mouse is off; mouse is also ignored briefly after touch.
+            int n = 0;
+            for (int i = 0; i < Input.touchCount && n < _fingers.Length; i++)
+            {
+                var t = Input.GetTouch(i);
+                if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled) continue;
+                _fingers[n++] = new TouchGestures.Finger { Id = t.fingerId, X = t.position.x, Y = t.position.y };
+            }
+            if (Input.touchCount > 0) _mouseFilter.OnTouch(now);
+            if (QaMode && (n != _qaFingers || Input.touchCount != _qaTouches))
+            {
+                _qaFingers = n; _qaTouches = Input.touchCount;
+                Debug.Log("DW:TOUCH t=" + now.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " down=" + n + " raw=" + Input.touchCount + (Input.touchCount > 0 ? " phase=" + Input.GetTouch(0).phase : ""));
+            }
+            _gestures.TapMaxMove = 14f * Mathf.Max(1f, Screen.dpi > 0 ? Screen.dpi / 160f : 1f);
+            var g = _gestures.Update(now, _fingers, n);
+            if (g.Active)
+            {
+                _hoverGui = new Vector2(_fingers[0].X, Screen.height - _fingers[0].Y); _hoverValid = true;
+                if (_gestures.Dragging || n >= 2) { _rig.PanPixels(new Vector3(g.PanX, g.PanY, 0)); _touchMoved = true; }
+                if (n >= 2 && Mathf.Abs(g.Pinch - 1f) > 0.0001f) _rig.ZoomBy(g.Pinch);
+                if (n >= 2) _touchPinched = true;
+            }
+            else if (_touchMoved)
+            {
+                _rig.Apply();
+                if (QaMode) Debug.Log("DW:CAM gesture " + (_touchPinched ? "pinch" : "drag") + " focus=" + _rig.Focus.x.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + "," + _rig.Focus.z.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " dist=" + _rig.Distance.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
+                _touchMoved = _touchPinched = false;
+            }
+            if (g.Tap && QaMode) Debug.Log("DW:TAP " + Mathf.RoundToInt(g.TapX) + " " + Mathf.RoundToInt(Screen.height - g.TapY));
+            if (g.Tap) PointerClick(new Vector2(g.TapX, Screen.height - g.TapY), new Vector3(g.TapX, g.TapY, 0), true);
+
+            // ---- mouse
+            if (_mouseFilter.MouseAllowed(now) && Input.touchCount == 0)
+            {
+                var m = Input.mousePosition;
+                _hoverGui = new Vector2(m.x, Screen.height - m.y); _hoverValid = true;
+                if (Input.GetMouseButtonDown(0)) PointerClick(_hoverGui, m, false);
+            }
+
+            // ---- keys
+            if (Input.GetKeyDown(KeyCode.C) || Input.GetKeyDown(KeyCode.Home)) ResetCamera();
+            switch (Game.Screen)
+            {
+                case GameScreen.Home:
+                    if (Input.GetKeyDown(KeyCode.M) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) OpenMap();
+                    if (Input.GetKeyDown(KeyCode.Escape)) { Selected = null; Moving = false; }
+                    if (Input.GetKeyDown(KeyCode.U) && Selected != null) UpgradeSelected();
+                    break;
+                case GameScreen.Map:
+                    if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Backspace)) CloseMap();
+                    for (int i = 0; i < IsleLayout.IsleCount; i++) if (Input.GetKeyDown(KeyCode.Alpha1 + i)) BeginRaid(i);
+                    break;
+                case GameScreen.Raid:
+                    RaidKeys(now);
+                    break;
+            }
+        }
+
+        void RaidKeys(float now)
+        {
+            switch (Session.Phase)
+            {
+                case RaidPhase.Deploy:
+                    for (int k = 0; k < Rules.SpeciesCount; k++)
+                        if (Input.GetKeyDown(KeyCode.Alpha1 + k) || Input.GetKeyDown(KeyCode.Keypad1 + k)) AddDino((DinoKind)k);
+                    if (Input.GetKeyDown(KeyCode.Backspace)) { if (Session.RemoveDino()) RefreshCraft(); }
+                    if (Input.GetKeyDown(KeyCode.Delete)) RemoveCraft();
+                    if (Input.GetKeyDown(KeyCode.Tab) && Session.Plan.Crafts.Count > 0) Session.SelectCraft((Session.SelectedCraft + 1) % Session.Plan.Crafts.Count);
+                    if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) StartRaid();
+                    if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.H)) ReturnHome();
+                    break;
+                case RaidPhase.Battle:
+                    // spectate only: pause pauses, it never opens orders
+                    if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.P)) TogglePause();
+                    if (Input.GetKeyDown(KeyCode.F)) ToggleSpectateSpeed();
+                    break;
+                case RaidPhase.Result:
+                    if (Input.GetKeyDown(KeyCode.R)) HandleResultKey(ResultGate.Key.Retry);
+                    if (Input.GetKeyDown(KeyCode.H) || Input.GetKeyDown(KeyCode.Escape)) HandleResultKey(ResultGate.Key.Home);
+                    if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) HandleResultKey(ResultGate.Key.Confirm);
+                    break;
+            }
+        }
+
+        /// <summary>Result-screen keys go through the gate: Space/Enter are ignored, R/H only after a short beat (QA M1 note 5).</summary>
+        public bool HandleResultKey(ResultGate.Key k)
+        {
+            if (Game.Screen != GameScreen.Raid || Session.Phase != RaidPhase.Result) return false;
+            float now = Time.unscaledTime;
+            if (_gate.AcceptRetry(k, now)) return Retry();
+            if (_gate.AcceptHome(k, now)) return ReturnHome();
+            return false;
+        }
+
+        public bool ResultReady { get { return _gate.Ready(Time.unscaledTime); } }
+
+        void PointerClick(Vector2 gui, Vector3 screen, bool touch)
+        {
+            if (PointerOverUi(gui)) { _uiClick = true; _uiClickPos = gui; return; }
+            if (Game.Screen == GameScreen.Raid) { if (Session.Phase == RaidPhase.Deploy) ClickWorld(screen); }
+            else if (Game.Screen == GameScreen.Home) ClickHome(screen);
+        }
+
+        bool PointerOverUi(Vector2 gui)
+        {
+            for (int i = 0; i < _uiRectCount; i++) if (_uiRectsLast[i].Contains(gui)) return true;
+            return false;
+        }
+
+        Vector3 GroundPoint(Vector3 screen)
+        {
+            var ray = _cam.ScreenPointToRay(screen);
+            if (Mathf.Abs(ray.direction.y) < 1e-4f) return new Vector3(-999, 0, -999);
+            float t = -ray.origin.y / ray.direction.y;
+            return ray.origin + ray.direction * t;
+        }
+
+        // ------------------------------------------------------------------ raid deployment
+
+        public bool ClickWorld(Vector3 screen)
+        {
+            if (Game.Screen != GameScreen.Raid || Session.Phase != RaidPhase.Deploy) return false;
+            var p = GroundPoint(screen);
+            int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.z);
+            int slot = NearestSlot(p, 0.9f);
+            if (slot < 0)
+            {
+                if (Session.Isle.InBounds(x, y) && Session.Isle.At(x, y) != TileKind.Water) Toast("Landing craft can only beach on the glowing shore rings.");
+                return false;
+            }
+            return ClickSlot(slot);
+        }
+
+        public bool ClickSlot(int slot)
+        {
+            int before = Session.Plan.Crafts.Count;
+            if (!Session.ClickShoreSlot(slot)) { Toast("All " + Rules.MaxCraft + " landing craft are placed. Remove one to move it."); return false; }
+            if (Session.Plan.Crafts.Count > before)
+            {
+                RebuildBattleViews();
+                Sfx(Sound.CraftSplash, 0.12f, 0.9f);
+                Toast("Craft placed. Add dinos from the tray (keys 1-4).");
+            }
+            return true;
+        }
+
+        int NearestSlot(Vector3 p, float maxDist)
+        {
+            int best = -1; float bestD = maxDist * maxDist;
+            for (int i = 0; i < Session.Isle.ShoreSlots.Length; i++)
+            {
+                var s = Session.Isle.ShoreSlots[i];
+                float dx = p.x - (s.X + 0.5f), dz = p.z - (s.Y + 0.5f);
+                float d = dx * dx + dz * dz;
+                if (d < bestD) { bestD = d; best = i; }
+            }
+            return best;
+        }
+
+        public bool AddDino(DinoKind k)
+        {
+            _focusKind = k;
+            var r = Session.CheckAdd(k);
+            switch (r)
+            {
+                case Deployment.AddResult.NoCraft: Toast("Tap a shore ring to place a landing craft first."); return false;
+                case Deployment.AddResult.Locked: Toast(Rules.Name(k) + " hatches at Hatchery level " + Roost.HatcheryLevelFor(k) + ". Upgrade it at home."); return false;
+                case Deployment.AddResult.CraftFull: Toast("This craft is full (" + Rules.CraftSpace + " space). Place another craft."); return false;
+                case Deployment.AddResult.FlockFull: Toast("Flock space is full (" + Session.Roster.PopulationCap + "). A bigger Hatchery holds more."); return false;
+                case Deployment.AddResult.KindLimit: Toast("At most " + Rules.MaxPerRaid(k) + " " + Rules.Name(k) + " per raid."); return false;
+            }
+            if (!Session.AddDino(k)) return false;
+            SpeciesCall(k, 0.15f, 0.5f);
+            RefreshCraft();
+            return true;
+        }
+
+        public void RemoveKind(DinoKind k)
+        {
+            _focusKind = k;
+            if (Session.RemoveDino(k)) { RefreshCraft(); return; }
+            for (int i = Session.Plan.Crafts.Count - 1; i >= 0; i--)
+                if (Session.Plan.Crafts[i].Load.Contains(k)) { Session.SelectCraft(i); Session.RemoveDino(k); RefreshCraft(); return; }
+        }
+
+        void RemoveCraft() { if (Session.RemoveSelectedCraft()) RebuildBattleViews(); }
+
+        void RefreshCraft()
+        {
+            for (int i = 0; i < _craftViews.Count && i < Session.Plan.Crafts.Count; i++) _craftViews[i].SetLoad(Session.Plan.Crafts[i]);
+        }
+
+        // ------------------------------------------------------------------ home roost
+
+        int _ghostX = -99, _ghostY = -99;
+
+        void FootprintAt(Vector3 screen, int w, int h, out int x0, out int y0)
+        {
+            var p = GroundPoint(screen);
+            x0 = Mathf.FloorToInt(p.x - (w - 1) * 0.5f);
+            y0 = Mathf.FloorToInt(p.z - (h - 1) * 0.5f);
+        }
+
+        void UpdateHomeGhost()
+        {
+            if (!Moving || Selected == null || !_hoverValid || PointerOverUi(_hoverGui)) { _home.SetGhost(false, 0, 0, 0, 0, false); return; }
+            var screen = new Vector3(_hoverGui.x, Screen.height - _hoverGui.y, 0);
+            int x, y;
+            FootprintAt(screen, Selected.W, Selected.H, out x, out y);
+            _ghostX = x; _ghostY = y;
+            _home.SetGhost(true, x, y, Selected.W, Selected.H, Game.Roost.Fits(x, y, Selected.W, Selected.H, Selected.Id));
+        }
+
+        public bool ClickHome(Vector3 screen)
+        {
+            if (Game.Screen != GameScreen.Home) return false;
+            if (Moving && Selected != null)
+            {
+                int x, y;
+                FootprintAt(screen, Selected.W, Selected.H, out x, out y);
+                var r = Game.Roost.TryMove(Selected.Id, x, y);
+                if (r == SpendResult.Ok) { Moving = false; Sfx(Sound.CraftSplash, 0.1f, 0.4f); Toast(Roost.NameOf(Selected.Kind) + " moved."); return true; }
+                Toast(r == SpendResult.NoRoom ? "That spot is off the build grid." : "Something is already there.");
+                return false;
+            }
+            var p = GroundPoint(screen);
+            var b = Game.Roost.At(Mathf.FloorToInt(p.x), Mathf.FloorToInt(p.z));
+            Selected = b;
+            return b != null;
+        }
+
+        public void SelectBuilding(Building b) { Selected = b; Moving = false; }
+
+        public SpendResult BuildNew(BuildingKind k)
+        {
+            int x, y;
+            if (!Game.Roost.FirstFree(k, out x, out y)) { Toast("No free room on the grid. Move something first."); return SpendResult.NoRoom; }
+            var r = Game.Roost.TryBuild(k, x, y);
+            if (r == SpendResult.Ok)
+            {
+                Selected = Game.Roost.Buildings[Game.Roost.Buildings.Count - 1];
+                Moving = true;
+                Sfx(Sound.AmberPickup, 0.1f, 0.55f);
+                Toast(Roost.NameOf(k) + " built! Tap a spot to place it, or keep it where it is.");
+            }
+            else Toast(SpendText(r, k));
+            return r;
+        }
+
+        public SpendResult UpgradeSelected()
+        {
+            if (Selected == null) return SpendResult.Unknown;
+            int before = Game.Roost.HatcheryLevel;
+            var r = Game.Roost.TryUpgrade(Selected.Id);
+            if (r == SpendResult.Ok)
+            {
+                Sfx(Sound.AmberPickup, 0.1f, 0.6f);
+                string extra = "";
+                if (Selected.Kind == BuildingKind.Hatchery && Game.Roost.HatcheryLevel != before)
+                    extra = Game.Roost.HatcheryLevel == 2 ? " Dilophosaurus hatched!" : Game.Roost.HatcheryLevel == 3 ? " Tyrannosaurus hatched!" : "";
+                Toast(Roost.NameOf(Selected.Kind) + " is now level " + Selected.Level + "." + extra);
+                if (Selected.Kind == BuildingKind.Hatchery) SpeciesCall(Game.Roost.HatcheryLevel == 3 ? DinoKind.Tyrannosaurus : DinoKind.Dilophosaurus, 0.1f, 0.7f);
+            }
+            else Toast(SpendText(r, Selected.Kind));
+            return r;
+        }
+
+        public SpendResult UpgradeDino(DinoKind k)
+        {
+            var r = Game.Roost.TryUpgradeDino(k);
+            if (r == SpendResult.Ok) { Sfx(Sound.ShardPickup, 0.1f, 0.65f); SpeciesCall(k, 0.1f, 0.6f); Toast(Rules.Name(k) + " trained to level " + Game.Roost.DinoLevel[(int)k] + "."); }
+            else if (r == SpendResult.NeedsWorkshop) Toast(Game.Roost.WorkshopLevel == 0 ? "Build a Workshop to train dinos." : "Level 3 training needs Workshop level 2.");
+            else if (r == SpendResult.Locked) Toast(Rules.Name(k) + " hatches at Hatchery level " + Roost.HatcheryLevelFor(k) + ".");
+            else Toast(SpendText(r, BuildingKind.Workshop));
+            return r;
+        }
+
+        public void ToggleMove() { if (Selected != null) Moving = !Moving; }
+
+        static string SpendText(SpendResult r, BuildingKind k)
+        {
+            switch (r)
+            {
+                case SpendResult.NotEnoughAmber: return "Not enough Amber. Raid an isle for more.";
+                case SpendResult.NotEnoughShards: return "Not enough Bone Shards. Raids pay Shards, even lost ones.";
+                case SpendResult.MaxLevel: return Roost.NameOf(k) + " is at its top level.";
+                case SpendResult.Limit: return k == BuildingKind.Nest ? "All " + Roost.MaxNests + " nests are built." : "You already have a " + Roost.NameOf(k) + ".";
+                case SpendResult.NoRoom: return "No free room on the grid.";
+                case SpendResult.Blocked: return "Something is already there.";
+                default: return "Can't do that.";
+            }
+        }
+    }
+}

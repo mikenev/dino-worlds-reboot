@@ -1,0 +1,658 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using UnityEngine;
+using DinoWorlds.Sim;
+
+namespace DinoWorlds.Game
+{
+    /// <summary>
+    /// IMGUI screens styled after DW_DeployTray_UIMock.png. Buttons are drawn by hand and fire from one shared pointer click
+    /// (mouse or touch tap), so touch never depends on emulated mouse events. Styles and changing strings are cached so the
+    /// HUD does not allocate every frame (QA M1).
+    /// </summary>
+    public sealed partial class GameController
+    {
+        const float TrayHeight = 150f;
+        static readonly Color Navy = new Color(0.10f, 0.13f, 0.27f, 0.94f);
+        static readonly Color NavyLine = new Color(0.95f, 0.96f, 1f);
+        static readonly Color Gold = new Color(1f, 0.80f, 0.20f);
+        static readonly Color Orange = new Color(1f, 0.55f, 0.15f);
+        static readonly Color Ink = new Color(0.10f, 0.12f, 0.24f);
+        static readonly Color LockedGrey = new Color(0.30f, 0.33f, 0.42f);
+        static readonly Color Mint = new Color(0.45f, 0.88f, 0.30f);
+        static readonly Color PlayerBlue = new Color(0.18f, 0.53f, 0.94f);
+        static readonly Color Dim = new Color(0.05f, 0.07f, 0.15f, 0.62f);
+        static readonly Color SoftWhite = new Color(0.86f, 0.89f, 0.97f);
+
+        float UiScale { get { return Mathf.Max(0.62f, Mathf.Min(Screen.height / 720f, Screen.width / 1280f)); } }
+
+        // ---- style cache (one GUIStyle per font/size/colour/anchor/wrap, built once per UI scale)
+        struct StyleKey : IEquatable<StyleKey>
+        {
+            public int Font, Size, Anchor; public uint Rgba; public bool Wrap;
+            public bool Equals(StyleKey o) { return Font == o.Font && Size == o.Size && Anchor == o.Anchor && Rgba == o.Rgba && Wrap == o.Wrap; }
+            public override bool Equals(object o) { return o is StyleKey && Equals((StyleKey)o); }
+            public override int GetHashCode() { unchecked { return ((Font * 397 ^ Size) * 397 ^ Anchor) * 397 ^ (int)Rgba ^ (Wrap ? 1 : 0); } }
+        }
+        readonly Dictionary<StyleKey, GUIStyle> _textStyles = new Dictionary<StyleKey, GUIStyle>();
+
+        GUIStyle _panel, _pill, _card, _cardSel, _cardLocked, _btnOrange, _btnBlue, _btnInk, _btnGrey, _btnGreen, _barBack, _barFill, _chip, _dimStyle;
+        Texture2D _white;
+        float _uiScaleBuilt;
+        readonly List<Texture2D> _uiTextures = new List<Texture2D>();
+
+        // ---- rects that block world clicks: filled during Repaint, read by Update on the next frame
+        const int MaxRects = 160;
+        readonly Rect[] _uiRectsNow = new Rect[MaxRects], _uiRectsLast = new Rect[MaxRects];
+        int _uiRectNow, _uiRectCount;
+        // ---- buttons drawn this repaint (QA: DW:UI id centre-x centre-y as fractions of the screen)
+        readonly string[] _btnIds = new string[MaxRects];
+        readonly Rect[] _btnRects = new Rect[MaxRects];
+        readonly bool[] _btnOn = new bool[MaxRects];
+        int _btnCount;
+        int _uiSignature;
+        readonly GUIContent _content = new GUIContent();
+
+        // ---- cached strings
+        readonly CachedPair _amberText = new CachedPair((a, c) => a + " / " + c);
+        readonly CachedInt _shardText = new CachedInt(v => v.ToString(CultureInfo.InvariantCulture));
+        readonly CachedInt _clockText = new CachedInt(s => (s / 60) + ":" + (s % 60).ToString("00"));
+        readonly CachedPair _dinosText = new CachedPair((a, b) => "DINOS " + a + "/" + b);
+        readonly CachedPair _heartText = new CachedPair((hp, down) => hp + "   \u00b7   DEFENSES DOWN " + down);
+        readonly CachedPair _craftInfo = new CachedPair((c, sp) => "CRAFT " + (c >> 8) + "/" + Rules.MaxCraft + "   \u00b7   THIS CRAFT " + (c & 0xff) + "/" + Rules.CraftSpace + "   \u00b7   FLOCK " + (sp >> 8) + "/" + (sp & 0xff));
+        readonly CachedInt[] _countText = { new CachedInt(v => "x" + v), new CachedInt(v => "x" + v), new CachedInt(v => "x" + v), new CachedInt(v => "x" + v) };
+        static readonly string[] LevelText = { "Lv0", "Lv1", "Lv2", "Lv3", "Lv4" };
+        readonly Dictionary<int, string> _costText = new Dictionary<int, string>();
+        string _plateTitle = "", _plateSub = "";
+        int _plateFor = -2;
+        readonly CachedInt _resultLoot = new CachedInt(v => "+" + v);
+        readonly CachedInt _resultShards = new CachedInt(v => "+" + v);
+        string _resultWhy = "";
+        int _resultFor = -1;
+
+        string Cost(int v, string unit)
+        {
+            int key = v * 8 + (unit == "amber" ? 1 : unit == "shards" ? 2 : unit == "train" ? 3 : 4);
+            string s;
+            if (!_costText.TryGetValue(key, out s))
+            {
+                s = unit == "train" ? "TRAIN \u00b7 " + v + " shards" : unit.Length == 0 ? v.ToString(CultureInfo.InvariantCulture) : v + " " + unit;
+                _costText[key] = s;
+            }
+            return s;
+        }
+
+        Texture2D Rounded(int size, int radius, Color fill, Color border, int borderPx)
+        {
+            var t = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new Color[size * size];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float cx = Mathf.Clamp(x + 0.5f, radius, size - radius), cy = Mathf.Clamp(y + 0.5f, radius, size - radius);
+                    float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(cx, cy));
+                    float outer = Mathf.Clamp01(radius - d + 0.5f);
+                    float inner = Mathf.Clamp01(radius - borderPx - d + 0.5f);
+                    var c = Color.Lerp(border, fill, inner);
+                    c.a *= outer;
+                    px[y * size + x] = c;
+                }
+            t.SetPixels(px); t.Apply();
+            _uiTextures.Add(t);
+            return t;
+        }
+
+        GUIStyle Box(Color fill, Color border, int radius, int borderPx)
+        {
+            int size = radius * 2 + 4;
+            return new GUIStyle { normal = { background = Rounded(size, radius, fill, border, borderPx) }, border = new RectOffset(radius + 1, radius + 1, radius + 1, radius + 1) };
+        }
+
+        GUIStyle Text(Font f, int size, Color c, TextAnchor a = TextAnchor.MiddleLeft, bool wrap = false)
+        {
+            var key = new StyleKey { Font = f != null ? f.GetInstanceID() : 0, Size = Mathf.Max(8, size), Anchor = (int)a, Rgba = Pack(c), Wrap = wrap };
+            GUIStyle st;
+            if (_textStyles.TryGetValue(key, out st)) return st;
+            st = new GUIStyle { font = f, fontSize = key.Size, alignment = a, wordWrap = wrap, richText = false, clipping = TextClipping.Overflow };
+            st.normal.textColor = c;
+            _textStyles[key] = st;
+            return st;
+        }
+
+        static uint Pack(Color c)
+        {
+            Color32 k = c;
+            return (uint)(k.r << 24 | k.g << 16 | k.b << 8 | k.a);
+        }
+
+        GUIStyle T(float px, Color c, TextAnchor a = TextAnchor.MiddleLeft) { return Text(TitleFont, Mathf.RoundToInt(px * UiScale), c, a); }
+        GUIStyle B(float px, Color c, TextAnchor a = TextAnchor.MiddleLeft, bool wrap = false) { return Text(BodyFont, Mathf.RoundToInt(px * UiScale), c, a, wrap); }
+
+        void EnsureStyles()
+        {
+            float s = UiScale;
+            if (_panel != null && Mathf.Approximately(s, _uiScaleBuilt)) return;
+            _uiScaleBuilt = s;
+            foreach (var t in _uiTextures) if (t != null) Destroy(t);
+            _uiTextures.Clear();
+            _textStyles.Clear();
+            int R(float v) { return Mathf.Max(2, Mathf.RoundToInt(v * s)); }
+            _panel = Box(Navy, NavyLine, R(16), R(3));
+            _pill = Box(Color.white, Ink, R(16), R(2));
+            _card = Box(new Color(0.94f, 0.96f, 1f), new Color(0.75f, 0.80f, 0.92f), R(12), R(3));
+            _cardSel = Box(new Color(0, 0, 0, 0), Gold, R(14), R(5));
+            _cardLocked = Box(LockedGrey, new Color(0.55f, 0.58f, 0.68f), R(12), R(3));
+            _btnOrange = Box(Orange, Color.white, R(16), R(4));
+            _btnBlue = Box(PlayerBlue, Color.white, R(14), R(3));
+            _btnGreen = Box(new Color(0.30f, 0.70f, 0.28f), Color.white, R(14), R(3));
+            _btnInk = Box(Ink, Color.white, R(13), R(2));
+            _btnGrey = Box(new Color(0.40f, 0.43f, 0.52f), new Color(0.7f, 0.72f, 0.8f), R(14), R(3));
+            _chip = Box(Gold, Color.white, R(8), R(2));
+            _barBack = Box(new Color(0.05f, 0.07f, 0.15f), Color.white, R(7), R(2));
+            _barFill = Box(Color.white, Color.white, R(6), 0);
+            _white = new Texture2D(2, 2); var w = new Color[4]; for (int i = 0; i < 4; i++) w[i] = Color.white; _white.SetPixels(w); _white.Apply(); _uiTextures.Add(_white);
+            _dimStyle = new GUIStyle { normal = { background = _white } };
+        }
+
+        void OnDestroy()
+        {
+            foreach (var t in _uiTextures) if (t != null) Destroy(t);
+            _uiTextures.Clear();
+        }
+
+        // ------------------------------------------------------------------ drawing helpers
+
+        bool Repaint { get { return Event.current.type == EventType.Repaint; } }
+
+        void Block(Rect r) { if (Repaint && _uiRectNow < MaxRects) _uiRectsNow[_uiRectNow++] = r; }
+
+        void Panel(Rect r, GUIStyle st) { Block(r); if (Repaint) st.Draw(r, false, false, false, false); }
+
+        void Tinted(Rect r, GUIStyle st, Color c) { if (!Repaint) return; var o = GUI.color; GUI.color = c; st.Draw(r, false, false, false, false); GUI.color = o; }
+
+        void Label(Rect r, string s, GUIStyle st) { if (Repaint) st.Draw(r, TempContent(s), false, false, false, false); }
+
+        GUIContent TempContent(string s) { _content.text = s; _content.image = null; return _content; }
+
+        float TextWidth(string s, GUIStyle st) { return st.CalcSize(TempContent(s)).x; }
+
+        void Icon(Rect r, Texture2D t, Color fallback)
+        {
+            if (!Repaint) return;
+            if (t != null) GUI.DrawTexture(r, t, ScaleMode.ScaleToFit, true);
+            else Tinted(r, _chip, fallback);
+        }
+
+        /// <summary>A hand-drawn button: fires once on a click/tap inside it (mouse or touch), during Repaint.</summary>
+        bool Button(string id, Rect r, GUIStyle bg, string label, GUIStyle text, bool enabled = true, float shake = 0f)
+        {
+            if (shake > 0) r.x += Mathf.Sin(Time.unscaledTime * 60f) * 6f * UiScale * Mathf.Clamp01(shake * 2f);
+            Block(r);
+            if (!Repaint) return false;
+            if (_btnCount < MaxRects) { _btnIds[_btnCount] = id; _btnRects[_btnCount] = r; _btnOn[_btnCount] = enabled; _btnCount++; }
+            bool hover = _hoverValid && r.Contains(_hoverGui);
+            var o = GUI.color;
+            if (!enabled) GUI.color = new Color(0.75f, 0.75f, 0.8f, 0.85f);
+            else if (hover) GUI.color = new Color(1.08f, 1.08f, 1.08f, 1f);
+            bg.Draw(r, false, false, false, false);
+            GUI.color = o;
+            if (label != null) text.Draw(r, TempContent(label), false, false, false, false);
+            if (_uiClick && r.Contains(_uiClickPos))
+            {
+                _uiClick = false;
+                return true;   // disabled buttons still fire so their handler can explain why
+            }
+            return false;
+        }
+
+        void Wallet(Rect r)
+        {
+            float s = UiScale;
+            Panel(r, _panel);
+            var roost = Game.Roost;
+            float ic = r.height - 12 * s;
+            Icon(new Rect(r.x + 10 * s, r.y + 6 * s, ic, ic), Art.IconAmber, Gold);
+            Label(new Rect(r.x + 16 * s + ic, r.y, r.width * 0.5f, r.height), _amberText.Get(roost.Amber, roost.AmberCap), T(18, Gold));
+            float mid = r.x + r.width * 0.58f;
+            Icon(new Rect(mid, r.y + 6 * s, ic, ic), Art.IconShards, SoftWhite);
+            Label(new Rect(mid + ic + 6 * s, r.y, r.width * 0.4f, r.height), _shardText.Get(roost.Shards), T(18, SoftWhite));
+        }
+
+        void Plate(string title, string sub)
+        {
+            float s = UiScale;
+            var plate = new Rect(14 * s, 12 * s, 380 * s, 70 * s);
+            Panel(plate, _panel);
+            Label(new Rect(plate.x + 16 * s, plate.y + 4 * s, plate.width, 36 * s), title, T(24, Gold));
+            Label(new Rect(plate.x + 16 * s, plate.y + 38 * s, plate.width - 24 * s, 24 * s), sub, B(14, Color.white));
+        }
+
+        void Toasts()
+        {
+            if (_toastT <= 0 || string.IsNullOrEmpty(_toast)) return;
+            float s = UiScale;
+            var st = B(16, Ink, TextAnchor.MiddleCenter);
+            float w = Mathf.Min(Screen.width - 40 * s, TextWidth(_toast, st) + 40 * s);
+            var r = new Rect(Screen.width * 0.5f - w * 0.5f, 92 * s, w, 40 * s);
+            var o = GUI.color; GUI.color = new Color(1, 1, 1, Mathf.Clamp01(_toastT * 2f));
+            if (Repaint) { _pill.Draw(r, false, false, false, false); st.Draw(r, TempContent(_toast), false, false, false, false); }
+            GUI.color = o;
+        }
+
+        // ------------------------------------------------------------------ OnGUI
+
+        void OnGUI()
+        {
+            EnsureStyles();
+            if (Repaint) { _uiRectNow = 0; _btnCount = 0; }
+            switch (Game.Screen)
+            {
+                case GameScreen.Home: DrawHome(); break;
+                case GameScreen.Map: DrawHome(); DrawMap(); break;
+                default: DrawRaid(); break;
+            }
+            Toasts();
+            if (Repaint)
+            {
+                Array.Copy(_uiRectsNow, _uiRectsLast, _uiRectNow);
+                _uiRectCount = _uiRectNow;
+                _uiClick = false;   // a click that hit no button this frame is dropped
+                if (QaMode) QaLogUi();
+            }
+        }
+
+        void QaLogUi()
+        {
+            int sig = 17;
+            for (int i = 0; i < _btnCount; i++)
+                unchecked { sig = sig * 31 + _btnIds[i].GetHashCode(); sig = sig * 31 + (int)(_btnRects[i].center.x / 4) * 7 + (int)(_btnRects[i].center.y / 4); sig = sig * 3 + (_btnOn[i] ? 1 : 0); }
+            if (sig == _uiSignature) return;
+            _uiSignature = sig;
+            for (int i = 0; i < _btnCount; i++)
+            {
+                var c = _btnRects[i].center;
+                Debug.Log("DW:UI " + _btnIds[i] + " " + (c.x / Screen.width).ToString("0.0000", CultureInfo.InvariantCulture) + " " + (c.y / Screen.height).ToString("0.0000", CultureInfo.InvariantCulture) + " " + (_btnOn[i] ? 1 : 0));
+            }
+            Debug.Log("DW:UI-END " + Game.Screen + " " + _btnCount);
+        }
+
+        // ------------------------------------------------------------------ HOME
+
+        static readonly BuildingKind[] Buildable = { BuildingKind.AmberPit, BuildingKind.Workshop, BuildingKind.Nest };
+        static readonly string[] BuildIds = { "home.build.AmberPit", "home.build.Workshop", "home.build.Nest" };
+        static readonly string[] TrainIds = { "home.train.V", "home.train.A", "home.train.D", "home.train.T" };
+        static readonly string[] AddIds = { "raid.add.V", "raid.add.A", "raid.add.D", "raid.add.T" };
+        static readonly string[] SubIds = { "raid.sub.V", "raid.sub.A", "raid.sub.D", "raid.sub.T" };
+        static readonly string[] CardIds = { "raid.card.V", "raid.card.A", "raid.card.D", "raid.card.T" };
+        static readonly string[] IsleIds = { "map.isle0", "map.isle1", "map.isle2", "map.isle3" };
+
+        Texture2D CardArt(DinoKind k)
+        {
+            switch (k) { case DinoKind.Velociraptor: return Art.CardRaptor; case DinoKind.Ankylosaurus: return Art.CardAnkylo; case DinoKind.Dilophosaurus: return Art.CardDilo; default: return Art.CardTRex; }
+        }
+
+        void DrawHome()
+        {
+            float s = UiScale;
+            var roost = Game.Roost;
+            Plate("HOME ROOST", Moving ? "Tap a free spot on the grid to move it." : "Build, train your flock, then RAID!");
+            Wallet(new Rect(Screen.width - 14 * s - 300 * s, 12 * s, 300 * s, 46 * s));
+
+            // level tags over buildings
+            if (Game.Screen == GameScreen.Home)
+                foreach (var b in roost.Buildings)
+                {
+                    if (b.Kind == BuildingKind.Nest || b.Kind == BuildingKind.RoostHeart) continue;
+                    var p = GuiPoint(_home.LabelPoint(b));
+                    var r = new Rect(p.x - 24 * s, p.y - 14 * s, 48 * s, 24 * s);
+                    if (Repaint) { _chip.Draw(r, false, false, false, false); T(14, Ink, TextAnchor.MiddleCenter).Draw(r, TempContent(LevelText[Mathf.Clamp(b.Level, 0, 4)]), false, false, false, false); }
+                }
+
+            if (Game.Screen != GameScreen.Home) return;
+            CameraHelp(s);
+            if (Selected != null) DrawBuildingPanel(Selected);
+
+            // bottom tray: BUILD | FLOCK | RAID
+            float trayH = TrayHeight * s;
+            float y = Screen.height - trayH - 12 * s;
+            float buildW = 200 * s, cardW = 124 * s, raidW = 170 * s, gap = 12 * s;
+            float total = buildW + 4 * (cardW + 8 * s) + raidW + gap * 2 + 28 * s;
+            float x = Mathf.Max(8 * s, Screen.width * 0.5f - total * 0.5f);
+            var tray = new Rect(x, y, total, trayH);
+            Panel(tray, _panel);
+            Label(new Rect(tray.x + 14 * s, tray.y + 4 * s, 200 * s, 22 * s), "BUILD", T(15, Gold));
+            for (int i = 0; i < Buildable.Length; i++)
+            {
+                var k = Buildable[i];
+                var r = new Rect(tray.x + 12 * s, tray.y + 28 * s + i * 38 * s, buildW - 8 * s, 34 * s);
+                bool limit = k == BuildingKind.Nest ? roost.CountOf(k) >= Roost.MaxNests : roost.CountOf(k) >= 1;
+                bool can = !limit && roost.Amber >= Roost.BuildCost(k);
+                if (Button(BuildIds[i], r, can ? _btnBlue : _btnGrey, null, null, can)) BuildNew(k);
+                Label(new Rect(r.x + 10 * s, r.y, r.width, r.height), BuildName(k), T(14, Color.white));
+                Label(new Rect(r.x, r.y, r.width - 10 * s, r.height), limit ? "BUILT" : Cost(Roost.BuildCost(k), "amber"), B(13, limit ? SoftWhite : Gold, TextAnchor.MiddleRight));
+            }
+            float fx = tray.x + buildW + gap + 8 * s;
+            Label(new Rect(fx, tray.y + 4 * s, 300 * s, 22 * s), "FLOCK", T(15, Gold));
+            for (int k = 0; k < Rules.SpeciesCount; k++)
+            {
+                var r = new Rect(fx + k * (cardW + 8 * s), tray.y + 28 * s, cardW, trayH - 38 * s);
+                FlockCard(r, (DinoKind)k);
+            }
+            var raid = new Rect(tray.xMax - raidW - 12 * s, tray.y + 18 * s, raidW, trayH - 36 * s);
+            if (Button("home.raid", raid, _btnOrange, "RAID!", T(34, Color.white, TextAnchor.MiddleCenter))) OpenMap();
+            Label(new Rect(raid.x, raid.yMax - 26 * s, raid.width, 22 * s), "pick an isle (M)", B(12, Color.white, TextAnchor.MiddleCenter));
+        }
+
+        static string BuildName(BuildingKind k)
+        {
+            switch (k) { case BuildingKind.AmberPit: return "AMBER PIT"; case BuildingKind.Workshop: return "WORKSHOP"; default: return "NEST"; }
+        }
+
+        void FlockCard(Rect r, DinoKind k)
+        {
+            float s = UiScale;
+            var roost = Game.Roost;
+            bool hatched = roost.IsHatched(k);
+            if (!hatched)
+            {
+                Panel(r, _cardLocked);
+                Label(new Rect(r.x, r.y + 8 * s, r.width, 22 * s), ShortName(k), T(14, SoftWhite, TextAnchor.MiddleCenter));
+                Label(new Rect(r.x, r.y + 34 * s, r.width, 22 * s), "LOCKED", T(16, SoftWhite, TextAnchor.MiddleCenter));
+                Label(new Rect(r.x, r.yMax - 30 * s, r.width, 22 * s), k == DinoKind.Dilophosaurus ? "Hatchery Lv2" : "Hatchery Lv3", B(12, SoftWhite, TextAnchor.MiddleCenter));
+                return;
+            }
+            Panel(r, _card);
+            var art = CardArt(k);
+            if (art != null && Repaint) GUI.DrawTexture(new Rect(r.x + 6 * s, r.y + 4 * s, r.width - 12 * s, r.height * 0.5f), art, ScaleMode.ScaleAndCrop);
+            Label(new Rect(r.x, r.y + r.height * 0.5f + 2 * s, r.width, 18 * s), ShortName(k), T(13, Ink, TextAnchor.MiddleCenter));
+            int lv = roost.DinoLevel[(int)k];
+            var tag = new Rect(r.xMax - 40 * s, r.y + 6 * s, 34 * s, 20 * s);
+            if (Repaint) { _chip.Draw(tag, false, false, false, false); T(12, Ink, TextAnchor.MiddleCenter).Draw(tag, TempContent(LevelText[lv]), false, false, false, false); }
+            int cost = Roost.DinoUpgradeCost(lv);
+            var btn = new Rect(r.x + 6 * s, r.yMax - 30 * s, r.width - 12 * s, 26 * s);
+            var check = roost.CheckDinoUpgrade(k);
+            if (cost < 0) Label(btn, "MAX LEVEL", B(12, Ink, TextAnchor.MiddleCenter));
+            else if (Button(TrainIds[(int)k], btn, check == SpendResult.Ok ? _btnGreen : _btnGrey, check == SpendResult.NeedsWorkshop ? "NEEDS WORKSHOP" : Cost(cost, "train"), B(12, Color.white, TextAnchor.MiddleCenter), check == SpendResult.Ok)) UpgradeDino(k);
+        }
+
+        static string ShortName(DinoKind k)
+        {
+            switch (k) { case DinoKind.Velociraptor: return "RAPTOR"; case DinoKind.Ankylosaurus: return "ANKYLO"; case DinoKind.Dilophosaurus: return "DILO"; default: return "T. REX"; }
+        }
+
+        static string BuildingEffect(Roost r, Building b)
+        {
+            switch (b.Kind)
+            {
+                case BuildingKind.RoostHeart: return "Your home. Nobody raids it: this is a PvE campaign.";
+                case BuildingKind.Hatchery: return b.Level == 1 ? "Flock space 12. Level 2 hatches Dilophosaurus (+2 space)." : b.Level == 2 ? "Flock space 14. Level 3 hatches Tyrannosaurus (+2 space)." : "Flock space 16. Every species hatched.";
+                case BuildingKind.AmberPit: return b.Level < 3 ? "Stores more Amber (+1500 per level)." : "Amber storage maxed.";
+                case BuildingKind.Workshop: return b.Level == 1 ? "Trains dinos to level 2. Level 2 trains to level 3." : "Trains dinos up to level 3.";
+                default: return "Decoration. Makes the roost feel lived in.";
+            }
+        }
+
+        void DrawBuildingPanel(Building b)
+        {
+            float s = UiScale;
+            var roost = Game.Roost;
+            var r = new Rect(Screen.width - 14 * s - 300 * s, 70 * s, 300 * s, 196 * s);
+            Panel(r, _panel);
+            Label(new Rect(r.x + 16 * s, r.y + 8 * s, r.width, 30 * s), Roost.NameOf(b.Kind), T(22, Gold));
+            Label(new Rect(r.x, r.y + 8 * s, r.width - 16 * s, 30 * s), LevelText[Mathf.Clamp(b.Level, 0, 4)], T(18, Color.white, TextAnchor.MiddleRight));
+            Label(new Rect(r.x + 16 * s, r.y + 40 * s, r.width - 32 * s, 54 * s), BuildingEffect(roost, b), B(13, Color.white, TextAnchor.UpperLeft, true));
+            int cost = Roost.UpgradeCost(b.Kind, b.Level);
+            var up = new Rect(r.x + 14 * s, r.y + 100 * s, r.width - 28 * s, 40 * s);
+            if (cost >= 0)
+            {
+                bool can = roost.Amber >= cost;
+                if (Button("home.upgrade", up, can ? _btnOrange : _btnGrey, null, null, can)) UpgradeSelected();
+                Label(new Rect(up.x + 12 * s, up.y, up.width, up.height), "UPGRADE", T(18, Color.white));
+                Label(new Rect(up.x, up.y, up.width - 12 * s, up.height), Cost(cost, "amber"), B(14, Color.white, TextAnchor.MiddleRight));
+            }
+            else Label(up, "TOP LEVEL", T(16, SoftWhite, TextAnchor.MiddleCenter));
+            var mv = new Rect(r.x + 14 * s, r.yMax - 48 * s, (r.width - 40 * s) * 0.5f, 36 * s);
+            if (Button("home.move", mv, Moving ? _btnGreen : _btnBlue, Moving ? "PLACING..." : "MOVE", T(15, Color.white, TextAnchor.MiddleCenter))) ToggleMove();
+            var cl = new Rect(mv.xMax + 12 * s, mv.y, mv.width, mv.height);
+            if (Button("home.close", cl, _btnInk, "CLOSE", T(15, Color.white, TextAnchor.MiddleCenter))) { Selected = null; Moving = false; }
+        }
+
+        // ------------------------------------------------------------------ MAP
+
+        void DrawMap()
+        {
+            float s = UiScale;
+            if (Repaint) { var o = GUI.color; GUI.color = Dim; _dimStyle.Draw(new Rect(0, 0, Screen.width, Screen.height), false, false, false, false); GUI.color = o; }
+            Block(new Rect(0, 0, Screen.width, Screen.height));
+            Label(new Rect(0, 90 * s, Screen.width, 50 * s), "CHOOSE AN ISLE TO RAID", T(36, Gold, TextAnchor.MiddleCenter));
+            float cw = Mathf.Min(270 * s, (Screen.width - 60 * s) / 4f - 12 * s), ch = 330 * s;
+            float total = 4 * cw + 3 * 14 * s;
+            float x0 = Screen.width * 0.5f - total * 0.5f, y0 = Screen.height * 0.5f - ch * 0.5f + 20 * s;
+            var roost = Game.Roost;
+            for (int i = 0; i < IsleLayout.IsleCount; i++)
+            {
+                var info = IsleLayout.InfoOf(i);
+                var r = new Rect(x0 + i * (cw + 14 * s), y0, cw, ch);
+                bool open = roost.IsleUnlocked(i);
+                Panel(r, open ? _panel : _cardLocked);
+                Label(new Rect(r.x + 14 * s, r.y + 10 * s, r.width, 24 * s), IsleLabel(i), T(16, open ? Orange : SoftWhite));
+                Label(new Rect(r.x + 14 * s, r.y + 34 * s, r.width - 20 * s, 34 * s), info.Name, T(22, open ? Gold : SoftWhite));
+                Label(new Rect(r.x + 14 * s, r.y + 72 * s, r.width - 28 * s, 90 * s), info.Blurb, B(14, Color.white, TextAnchor.UpperLeft, true));
+                Label(new Rect(r.x + 14 * s, r.y + 170 * s, r.width, 22 * s), "LOOT", T(14, Gold));
+                float ic = 24 * s;
+                Icon(new Rect(r.x + 14 * s, r.y + 196 * s, ic, ic), Art.IconAmber, Gold);
+                Label(new Rect(r.x + 20 * s + ic, r.y + 196 * s, 90 * s, ic), Cost(info.LootAmber, ""), T(16, Gold));
+                Icon(new Rect(r.x + r.width * 0.52f, r.y + 196 * s, ic, ic), Art.IconShards, SoftWhite);
+                Label(new Rect(r.x + r.width * 0.52f + ic + 6 * s, r.y + 196 * s, 90 * s, ic), Cost(info.LootShards, ""), T(16, SoftWhite));
+                string status = roost.Cleared[i] ? "CLEARED" : open ? "FIRST CLEAR +50%" : "LOCKED";
+                Label(new Rect(r.x + 14 * s, r.y + 228 * s, r.width, 22 * s), status, B(13, roost.Cleared[i] ? Mint : open ? Gold : SoftWhite));
+                var btn = new Rect(r.x + 14 * s, r.yMax - 62 * s, r.width - 28 * s, 48 * s);
+                if (Button(IsleIds[i], btn, open ? _btnOrange : _btnGrey, open ? "RAID" : "LOCKED", T(22, Color.white, TextAnchor.MiddleCenter), open)) BeginRaid(i);
+            }
+            var back = new Rect(Screen.width - 14 * s - 150 * s, 12 * s, 150 * s, 46 * s);
+            if (Button("map.back", back, _btnInk, "BACK", T(20, Color.white, TextAnchor.MiddleCenter))) CloseMap();
+        }
+
+        // ------------------------------------------------------------------ RAID
+
+        void DrawRaid()
+        {
+            float s = UiScale;
+            var b = Session.Battle;
+            if (_plateFor != Game.IsleId)
+            {
+                _plateFor = Game.IsleId;
+                var info = Session.Isle.Info;
+                _plateTitle = "RAID \u00b7 " + IsleLabel(Game.IsleId);
+                _plateSub = info.Name + "  \u00b7  Smash the Roost Heart";
+            }
+            Plate(_plateTitle, _plateSub);
+
+            if (Session.Phase == RaidPhase.Deploy)
+            {
+                Wallet(new Rect(Screen.width - 14 * s - 300 * s - 12 * s - 130 * s, 12 * s, 300 * s, 46 * s));
+                var home = new Rect(Screen.width - 14 * s - 130 * s, 12 * s, 130 * s, 46 * s);
+                if (Button("raid.home", home, _btnInk, "HOME", T(20, Color.white, TextAnchor.MiddleCenter))) ReturnHome();
+                DrawTray(s);
+                DrawCraftTags(s);
+            }
+            else
+            {
+                DrawBattleHud(s, b);
+                if (Session.Phase == RaidPhase.Result) DrawResult(s, b);
+                else if (Paused) DrawPause(s);
+            }
+            if (Session.Phase != RaidPhase.Result) CameraHelp(s);
+        }
+
+        /// <summary>Re-centre button (touch has no C key) and the camera controls hint.</summary>
+        void CameraHelp(float s)
+        {
+            var r = new Rect(14 * s, 92 * s, 120 * s, 40 * s);
+            if (Button("cam.reset", r, _btnInk, "RE-CENTRE", T(14, Color.white, TextAnchor.MiddleCenter))) ResetCamera();
+            Label(new Rect(14 * s, r.yMax + 4 * s, 420 * s, 20 * s), "Drag / WASD pan \u00b7 pinch / wheel zoom \u00b7 C re-centre", B(12, new Color(1, 1, 1, 0.8f)));
+        }
+
+        void DrawCraftTags(float s)
+        {
+            // little "1", "2"... pills over placed craft so the selected one is obvious
+            for (int i = 0; i < Session.Plan.Crafts.Count; i++)
+            {
+                var p = SlotScreenPoint(Session.Plan.Crafts[i].Slot);
+                var r = new Rect(p.x - 13 * s, p.y - 52 * s, 26 * s, 26 * s);
+                if (Button(i == 0 ? "raid.craft0" : i == 1 ? "raid.craft1" : i == 2 ? "raid.craft2" : "raid.craft3", r, i == Session.SelectedCraft ? _chip : _btnInk, CraftDigit(i), T(14, i == Session.SelectedCraft ? Ink : Color.white, TextAnchor.MiddleCenter)))
+                    Session.SelectCraft(i);
+            }
+        }
+
+        static string[] _isleLabels;
+        static string IsleLabel(int i)
+        {
+            if (_isleLabels == null) { _isleLabels = new string[IsleLayout.IsleCount]; for (int k = 0; k < _isleLabels.Length; k++) _isleLabels[k] = IsleLayout.InfoOf(k).Label; }
+            return _isleLabels[i];
+        }
+
+        static readonly string[] Digits = { "1", "2", "3", "4", "5" };
+        static string CraftDigit(int i) { return Digits[Mathf.Clamp(i, 0, 4)]; }
+
+        void DrawTray(float s)
+        {
+            float trayH = TrayHeight * s;
+            float cardW = 128 * s, startW = 200 * s;
+            float total = 4 * (cardW + 10 * s) + startW + 40 * s;
+            float x = Mathf.Max(8 * s, Screen.width * 0.5f - total * 0.5f);
+            var tray = new Rect(x, Screen.height - trayH - 30 * s, total, trayH);
+            Panel(tray, _panel);
+            var plan = Session.Plan;
+            int sel = Session.SelectedCraft;
+            int selSpace = sel >= 0 && sel < plan.Crafts.Count ? plan.Crafts[sel].Space : 0;
+            string info = _craftInfo.Get(plan.Crafts.Count << 8 | selSpace, plan.Space << 8 | Session.Roster.PopulationCap);
+            var infoSt = B(14, Ink, TextAnchor.MiddleCenter);
+            var infoR = new Rect(tray.x + 10 * s, tray.y - 34 * s, TextWidth(info, infoSt) + 28 * s, 28 * s);
+            if (Repaint) { _pill.Draw(infoR, false, false, false, false); infoSt.Draw(infoR, TempContent(info), false, false, false, false); }
+            for (int k = 0; k < Rules.SpeciesCount; k++)
+                RaidCard(new Rect(tray.x + 14 * s + k * (cardW + 10 * s), tray.y + 12 * s, cardW, trayH - 24 * s), (DinoKind)k, s);
+            var start = new Rect(tray.xMax - startW - 14 * s, tray.y + 16 * s, startW, trayH - 32 * s);
+            bool can = Session.CanStart;
+            if (Button("raid.start", start, can ? _btnOrange : _btnGrey, "START", T(34, Color.white, TextAnchor.MiddleCenter), can, _startShake)) StartRaid();
+            Label(new Rect(start.x, start.yMax - 26 * s, start.width, 22 * s), "Space / Enter", B(12, Color.white, TextAnchor.MiddleCenter));
+        }
+
+        static string[] _tips;
+        static string TipText(DinoKind kind)
+        {
+            if (_tips == null) { _tips = new string[Rules.SpeciesCount]; for (int i = 0; i < _tips.Length; i++) _tips[i] = Rules.Stats((DinoKind)i).Role + "  \u00b7  " + Rules.Stats((DinoKind)i).Blurb; }
+            return _tips[(int)kind];
+        }
+
+        void RaidCard(Rect r, DinoKind kind, float s)
+        {
+            var ro = Session.Roster;
+            int k = (int)kind;
+            if (!ro.Has(kind))
+            {
+                Panel(r, _cardLocked);
+                Label(new Rect(r.x, r.y + 10 * s, r.width, 22 * s), ShortName(kind), T(15, SoftWhite, TextAnchor.MiddleCenter));
+                Label(new Rect(r.x, r.y + 40 * s, r.width, 24 * s), "LOCKED", T(18, SoftWhite, TextAnchor.MiddleCenter));
+                Label(new Rect(r.x, r.yMax - 28 * s, r.width, 20 * s), kind == DinoKind.Dilophosaurus ? "Hatchery Lv2" : "Hatchery Lv3", B(12, SoftWhite, TextAnchor.MiddleCenter));
+                if (Button(CardIds[k], new Rect(r.x, r.y, r.width, r.height * 0.6f), _cardSel, null, null, false)) AddDino(kind);
+                return;
+            }
+            Panel(r, _card);
+            var art = CardArt(kind);
+            var artRect = new Rect(r.x + 6 * s, r.y + 6 * s, r.width - 12 * s, r.height * 0.52f);
+            if (art != null && Repaint) GUI.DrawTexture(artRect, art, ScaleMode.ScaleAndCrop);
+            else if (Repaint) Tinted(artRect, _chip, Toy.SpeciesColor(kind));
+            if (Button(CardIds[k], artRect, _cardSel, null, null)) AddDino(kind);
+            int count = Session.Plan.Count(kind);
+            var tag = new Rect(r.x + 8 * s, r.y + 8 * s, 34 * s, 22 * s);
+            if (Repaint) { _chip.Draw(tag, false, false, false, false); T(13, Ink, TextAnchor.MiddleCenter).Draw(tag, TempContent(LevelText[ro.LevelOf(kind)]), false, false, false, false); }
+            if (count > 0) Label(new Rect(r.xMax - 44 * s, r.y + 8 * s, 36 * s, 22 * s), _countText[k].Get(count), T(16, Ink, TextAnchor.MiddleRight));
+            var band = new Rect(r.x, r.y + r.height * 0.56f, r.width, 22 * s);
+            Label(band, ShortName(kind), T(15, Ink, TextAnchor.MiddleCenter));
+            var plus = T(18, Color.white, TextAnchor.MiddleCenter);
+            if (Button(SubIds[k], new Rect(r.x + 6 * s, r.yMax - 32 * s, 34 * s, 26 * s), _btnInk, "-", plus)) RemoveKind(kind);
+            if (Button(AddIds[k], new Rect(r.xMax - 40 * s, r.yMax - 32 * s, 34 * s, 26 * s), _btnInk, "+", plus)) AddDino(kind);
+            if (_hoverValid && r.Contains(_hoverGui)) _focusKind = kind;
+            if (_focusKind == kind)
+            {
+                string blurb = TipText(kind);
+                var st = B(14, Ink, TextAnchor.MiddleCenter);
+                float w = TextWidth(blurb, st) + 28 * s;
+                var tip = new Rect(Mathf.Clamp(r.center.x - w * 0.5f, 4, Screen.width - w - 4), r.y - 84 * s, w, 30 * s);
+                if (Repaint) { _pill.Draw(tip, false, false, false, false); st.Draw(tip, TempContent(blurb), false, false, false, false); }
+            }
+        }
+
+        void DrawBattleHud(float s, Battle b)
+        {
+            var clock = new Rect(Screen.width - 14 * s - 140 * s, 12 * s, 140 * s, 46 * s);
+            Panel(clock, _panel);
+            int left = Mathf.Max(0, Rules.MaxRaidTicks - b.Tick) / Rules.TickHz;
+            Label(clock, _clockText.Get(left), T(26, Color.white, TextAnchor.MiddleCenter));
+            var dinos = new Rect(clock.x - 10 * s - 170 * s, 12 * s, 170 * s, 46 * s);
+            Panel(dinos, _panel);
+            Label(dinos, _dinosText.Get(b.DinosAlive, b.Units.Count), T(19, Toy.BarGood, TextAnchor.MiddleCenter));
+            if (Session.Phase == RaidPhase.Battle)
+            {
+                var pause = new Rect(clock.x, clock.yMax + 10 * s, 64 * s, 46 * s);
+                if (Button("raid.pause", pause, _btnInk, Paused ? ">" : "II", T(22, Color.white, TextAnchor.MiddleCenter))) TogglePause();
+                var speed = new Rect(pause.xMax + 12 * s, pause.y, 64 * s, 46 * s);
+                if (Button("raid.speed", speed, SpectateSpeed == 2 ? _btnOrange : _btnInk, SpectateSpeed == 2 ? "x2" : "x1", T(20, Color.white, TextAnchor.MiddleCenter))) ToggleSpectateSpeed();
+            }
+            var r = new Rect(Screen.width * 0.5f - 260 * s, Screen.height - 74 * s, 520 * s, 60 * s);
+            Panel(r, _panel);
+            Label(new Rect(r.x + 16 * s, r.y + 4 * s, 260 * s, 24 * s), "ROOST HEART", T(17, Orange));
+            Label(new Rect(r.x, r.y + 4 * s, r.width - 16 * s, 24 * s), _heartText.Get(b.Heart.Hp, b.DefensesDestroyed), B(14, Color.white, TextAnchor.MiddleRight));
+            var bar = new Rect(r.x + 14 * s, r.y + 32 * s, r.width - 28 * s, 18 * s);
+            if (Repaint)
+            {
+                _barBack.Draw(bar, false, false, false, false);
+                float f = b.Heart.Hp / (float)b.Heart.MaxHp;
+                if (f > 0) Tinted(new Rect(bar.x + 3 * s, bar.y + 3 * s, Mathf.Max(10 * s, (bar.width - 6 * s) * f), bar.height - 6 * s), _barFill, Toy.Coral);
+            }
+        }
+
+        void DrawPause(float s)
+        {
+            if (Repaint) { var o = GUI.color; GUI.color = Dim; _dimStyle.Draw(new Rect(0, 0, Screen.width, Screen.height), false, false, false, false); GUI.color = o; }
+            var r = new Rect(Screen.width * 0.5f - 230 * s, Screen.height * 0.5f - 110 * s, 460 * s, 220 * s);
+            Panel(r, _panel);
+            Label(new Rect(r.x, r.y + 16 * s, r.width, 60 * s), "PAUSED", T(52, Gold, TextAnchor.MiddleCenter));
+            Label(new Rect(r.x + 20 * s, r.y + 80 * s, r.width - 40 * s, 40 * s), "The flock waits. No orders mid-raid: it's all in the plan.", B(15, Color.white, TextAnchor.MiddleCenter, true));
+            var btn = new Rect(r.center.x - 120 * s, r.yMax - 76 * s, 240 * s, 56 * s);
+            if (Button("pause.resume", btn, _btnOrange, "RESUME  (P)", T(24, Color.white, TextAnchor.MiddleCenter))) TogglePause();
+        }
+
+        void DrawResult(float s, Battle b)
+        {
+            float w = 580 * s, h = 330 * s;
+            var r = new Rect(Screen.width * 0.5f - w * 0.5f, Screen.height * 0.5f - h * 0.5f, w, h);
+            Panel(r, _panel);
+            bool win = b.Outcome == Outcome.Win;
+            Label(new Rect(r.x, r.y + 14 * s, w, 70 * s), win ? "VICTORY!" : "RAID FAILED", T(56, win ? Gold : Toy.Coral, TextAnchor.MiddleCenter));
+            if (_resultFor != Session.Attempts)
+            {
+                _resultFor = Session.Attempts;
+                int secs = b.Tick / Rules.TickHz;
+                string why = win ? "The Roost Heart is smashed." : b.Outcome == Outcome.LoseTimeUp ? "Time ran out before the Roost Heart fell." : b.Outcome == Outcome.LoseStalled ? "The flock stopped making progress." : "Every dino in the flock was knocked out.";
+                _resultWhy = why + "\nRaid time " + (secs / 60) + ":" + (secs % 60).ToString("00") + "   \u00b7   Defenses down " + b.DefensesDestroyed + "   \u00b7   Dinos left " + b.DinosAlive;
+            }
+            Label(new Rect(r.x + 20 * s, r.y + 88 * s, w - 40 * s, 56 * s), _resultWhy, B(16, Color.white, TextAnchor.UpperCenter, true));
+            var loot = Game.LastReward;
+            float ic = 34 * s, ly = r.y + 156 * s;
+            Icon(new Rect(r.x + w * 0.5f - 170 * s, ly, ic, ic), Art.IconAmber, Gold);
+            Label(new Rect(r.x + w * 0.5f - 170 * s + ic + 8 * s, ly, 120 * s, ic), _resultLoot.Get(loot.Amber), T(26, Gold));
+            Icon(new Rect(r.x + w * 0.5f + 20 * s, ly, ic, ic), Art.IconShards, SoftWhite);
+            Label(new Rect(r.x + w * 0.5f + 20 * s + ic + 8 * s, ly, 120 * s, ic), _resultShards.Get(loot.Shards), T(26, SoftWhite));
+            string note = loot.FirstClear ? "FIRST CLEAR BONUS +50%!" : loot.AmberLostToCap > 0 ? "Amber storage full: build or upgrade an Amber Pit." : win ? "Loot added to your roost." : "Consolation Bone Shards. Try another beach or flock.";
+            Label(new Rect(r.x, ly + ic + 6 * s, w, 24 * s), note, B(14, loot.FirstClear ? Mint : SoftWhite, TextAnchor.MiddleCenter));
+            bool ready = _gate.Ready(Time.unscaledTime);
+            var retry = new Rect(r.x + w * 0.5f - 250 * s, r.yMax - 76 * s, 240 * s, 58 * s);
+            if (Button("result.retry", retry, ready ? _btnOrange : _btnGrey, "RETRY  (R)", T(24, Color.white, TextAnchor.MiddleCenter), ready) && ready) Retry();
+            var home = new Rect(r.x + w * 0.5f + 10 * s, r.yMax - 76 * s, 240 * s, 58 * s);
+            if (Button("result.home", home, ready ? _btnBlue : _btnGrey, "HOME  (H)", T(24, Color.white, TextAnchor.MiddleCenter), ready) && ready) ReturnHome();
+        }
+    }
+}

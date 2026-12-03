@@ -4,39 +4,65 @@ using DinoWorlds.Sim;
 
 namespace DinoWorlds.Tests
 {
+    static class T
+    {
+        public static IEnumerable<int> Isles() { for (int i = 0; i < IsleLayout.IsleCount; i++) yield return i; }
+
+        public static IEnumerable<TestCaseData> PresetCases()
+        {
+            foreach (var e in Presets.All()) yield return new TestCaseData(e.Isle, e.Name).SetName("Isle" + e.Isle + "_" + e.Name);
+        }
+
+        public static Presets.Entry P(int isle, string name) { var e = Presets.Find(isle, name); Assert.IsTrue(e.HasValue, "preset " + isle + "/" + name); return e.Value; }
+
+        public static Battle Run(Presets.Entry e) { var b = new Battle(IsleLayout.ById(e.Isle), e.Plan, e.Roster); b.RunToEnd(); return b; }
+    }
+
     public class LayoutTests
     {
-        [Test]
-        public void IsleLayoutIsFixedAndHandDesigned()
+        [TestCaseSource(typeof(T), nameof(T.Isles))]
+        public void EveryIsleIsFixedAndHandDesigned(int id)
         {
-            var a = IsleLayout.SunscaleCove();
-            var b = IsleLayout.SunscaleCove();
+            var a = IsleLayout.ById(id);
+            var b = IsleLayout.ById(id);
             Assert.AreEqual(a.LayoutHash(), b.LayoutHash());
-            int hearts = 0, towers = 0, hedges = 0;
-            foreach (var s in a.Structures)
-            {
-                if (s.Kind == StructureKind.RoostHeart) hearts++;
-                else if (s.Kind == StructureKind.PeckTower) towers++;
-                else hedges++;
-            }
-            Assert.AreEqual(1, hearts);
-            Assert.AreEqual(6, towers);
-            Assert.Greater(hedges, 10);
-            Assert.AreEqual(10, a.ShoreSlots.Length);
+            Assert.AreEqual(1, a.Count(StructureKind.RoostHeart));
+            Assert.That(a.DefenseCount, Is.InRange(6, 14), "readable defense count");
+            Assert.GreaterOrEqual(a.ShoreSlots.Length, 8);
+            int[] dx = { 1, -1, 0, 0 }, dy = { 0, 0, 1, -1 };
             foreach (var slot in a.ShoreSlots)
             {
                 bool touchesWater = false;
-                int[] dx = { 1, -1, 0, 0 }, dy = { 0, 0, 1, -1 };
                 for (int k = 0; k < 4; k++)
                     if (a.InBounds(slot.X + dx[k], slot.Y + dy[k]) && a.At(slot.X + dx[k], slot.Y + dy[k]) == TileKind.Water) touchesWater = true;
                 Assert.IsTrue(touchesWater, "shore slot " + slot + " must touch water");
             }
+            // every beach can reach the heart (hedges can be chewed through, rocks and water cannot)
+            for (int s = 0; s < a.ShoreSlots.Length; s++)
+            {
+                var plan = Presets.Make(s, "V");
+                var battle = new Battle(a, plan, Roster.All());
+                for (int t = 0; t < 30; t++) battle.Step();
+                Assert.GreaterOrEqual(battle.Units[0].Target, 0, "slot " + s + " found a path");
+            }
+            Assert.AreNotEqual(IsleLayout.ById((id + 1) % IsleLayout.IsleCount).LayoutHash(), a.LayoutHash(), "isles differ");
         }
 
         [Test]
-        public void SceneryVariesButIsCosmeticOnly()
+        public void TheFourIslesUseTheWholeDefenseKit()
         {
-            var isle = IsleLayout.SunscaleCove();
+            var kinds = new HashSet<StructureKind>();
+            for (int i = 0; i < IsleLayout.IsleCount; i++) foreach (var s in IsleLayout.ById(i).Structures) kinds.Add(s.Kind);
+            CollectionAssert.IsSupersetOf(kinds, new[] { StructureKind.RoostHeart, StructureKind.PeckTower, StructureKind.FanSpitter, StructureKind.BoulderNest, StructureKind.SpikeHedge });
+            var caldera = IsleLayout.EmberCaldera();
+            foreach (StructureKind k in System.Enum.GetValues(typeof(StructureKind))) Assert.Greater(caldera.Count(k), 0, "Caldera has " + k);
+            Assert.AreEqual(0, IsleLayout.DriftwoodCove().Count(StructureKind.BoulderNest), "Shore 1 stays a starter isle");
+        }
+
+        [TestCaseSource(typeof(T), nameof(T.Isles))]
+        public void SceneryVariesButIsCosmeticOnly(int id)
+        {
+            var isle = IsleLayout.ById(id);
             ulong layout = isle.LayoutHash();
             var p1 = Scenery.Generate(isle, 1);
             var p2 = Scenery.Generate(isle, 987654321);
@@ -52,10 +78,10 @@ namespace DinoWorlds.Tests
                         Assert.IsFalse(p.X >= s.X && p.X < s.X + s.Size && p.Y >= s.Y && p.Y < s.Y + s.Size, "prop on a structure");
                 }
             Assert.AreEqual(layout, isle.LayoutHash(), "scenery must not touch the layout");
-            // The sim never reads scenery, so a raid on a 'different-looking' visit is identical.
-            var r1 = new Battle(IsleLayout.SunscaleCove(), Presets.Strong()); r1.RunToEnd();
+            var e = T.P(id, "strong");
+            var r1 = new Battle(IsleLayout.ById(id), e.Plan, e.Roster); r1.RunToEnd();
             Scenery.Generate(isle, 42);
-            var r2 = new Battle(isle, Presets.Strong()); r2.RunToEnd();
+            var r2 = new Battle(isle, e.Plan, e.Roster); r2.RunToEnd();
             Assert.AreEqual(r1.StateHash(), r2.StateHash());
         }
 
@@ -69,16 +95,14 @@ namespace DinoWorlds.Tests
 
     public class DeterminismTests
     {
-        static IEnumerable<string> PresetNames() { return new[] { "strong", "weak", "rush", "short" }; }
-
-        [TestCaseSource(nameof(PresetNames))]
-        public void SameDeploymentGivesIdenticalBattleEveryTick(string preset)
+        [TestCaseSource(typeof(T), nameof(T.PresetCases))]
+        public void SameDeploymentGivesIdenticalBattleEveryTick(int isle, string preset)
         {
-            var isle = IsleLayout.SunscaleCove();
+            var e = T.P(isle, preset);
             List<ulong> reference = null;
-            for (int run = 0; run < 5; run++)
+            for (int run = 0; run < 3; run++)
             {
-                var b = new Battle(isle, Presets.ByName(preset));
+                var b = new Battle(IsleLayout.ById(isle), e.Plan, e.Roster);
                 var trace = new List<ulong>();
                 while (!b.Finished) { b.Step(); trace.Add(b.StateHash()); }
                 if (reference == null) reference = trace;
@@ -91,85 +115,76 @@ namespace DinoWorlds.Tests
             }
         }
 
-        [Test]
-        public void FreshIsleInstancesGiveTheSameOutcome()
+        [TestCaseSource(typeof(T), nameof(T.Isles))]
+        public void DifferentDeploymentsGiveDifferentBattles(int isle)
         {
-            var a = new Battle(IsleLayout.SunscaleCove(), Presets.Strong()); a.RunToEnd();
-            var b = new Battle(IsleLayout.SunscaleCove(), Presets.Strong()); b.RunToEnd();
-            Assert.AreEqual(a.Outcome, b.Outcome);
-            Assert.AreEqual(a.Tick, b.Tick);
-            Assert.AreEqual(a.StateHash(), b.StateHash());
-        }
-
-        [Test]
-        public void DifferentDeploymentsGiveDifferentBattles()
-        {
-            var isle = IsleLayout.SunscaleCove();
             var hashes = new HashSet<ulong>();
-            foreach (var p in PresetNames()) { var b = new Battle(isle, Presets.ByName(p)); b.RunToEnd(); hashes.Add(b.StateHash()); }
-            Assert.AreEqual(4, hashes.Count);
-            // moving one craft one slot over changes the battle
-            var m1 = new Battle(isle, Presets.Make(4, "AVV", 5, "AVV")); m1.RunToEnd();
-            var m2 = new Battle(isle, Presets.Make(4, "AVV", 6, "AVV")); m2.RunToEnd();
-            Assert.AreNotEqual(m1.StateHash(), m2.StateHash());
+            int n = 0;
+            foreach (var e in Presets.All()) if (e.Isle == isle) { hashes.Add(T.Run(e).StateHash()); n++; }
+            Assert.AreEqual(n, hashes.Count);
+            Assert.GreaterOrEqual(n, 3);
         }
 
         [Test]
-        public void CraftOrderAndLoadOrderAreHonouredDeterministically()
+        public void LevelsChangeTheBattleDeterministically()
         {
-            var isle = IsleLayout.SunscaleCove();
-            var a = new Battle(isle, Presets.Make(4, "AVV", 5, "VVA")); a.RunToEnd();
-            var b = new Battle(isle, Presets.Make(4, "AVV", 5, "VVA")); b.RunToEnd();
-            Assert.AreEqual(a.StateHash(), b.StateHash());
+            var e = T.P(0, "strong");
+            var l1 = new Battle(IsleLayout.DriftwoodCove(), e.Plan, Roster.ForHatchery(1, 1)); l1.RunToEnd();
+            var l2a = new Battle(IsleLayout.DriftwoodCove(), e.Plan, Roster.ForHatchery(1, 2)); l2a.RunToEnd();
+            var l2b = new Battle(IsleLayout.DriftwoodCove(), e.Plan, Roster.ForHatchery(1, 2)); l2b.RunToEnd();
+            Assert.AreNotEqual(l1.StateHash(), l2a.StateHash());
+            Assert.AreEqual(l2a.StateHash(), l2b.StateHash());
+            Assert.Less(l2a.Tick, l1.Tick, "a levelled flock wins faster");
         }
     }
 
     public class OutcomeTests
     {
-        [Test]
-        public void StrongDeploymentWinsInTwoToFourMinutes()
+        [TestCaseSource(typeof(T), nameof(T.PresetCases))]
+        public void PresetRaidsEndAsTunedAndInTheRaidWindow(int isle, string preset)
         {
-            var b = new Battle(IsleLayout.SunscaleCove(), Presets.Strong());
-            b.RunToEnd();
-            Assert.AreEqual(Outcome.Win, b.Outcome);
-            Assert.AreEqual(0, b.Heart.Hp);
-            Assert.That(b.Seconds, Is.InRange(120f, 240f), "raid length " + b.Seconds + "s");
-            Assert.Less(b.DinosAlive, Rules.PopulationCap, "a winning raid should still cost some dinos");
+            var e = T.P(isle, preset);
+            var b = T.Run(e);
+            Assert.AreEqual(e.Expect, b.Outcome, e.Plan.Describe());
+            if (preset == "rush")
+                Assert.Less(b.Seconds, 60f, "a tiny flock loses fast instead of dragging (QA M1 note 3)");
+            else
+                Assert.That(b.Seconds, Is.InRange(120f, 180f), "raid length " + b.Seconds + "s");
+            if (b.Outcome == Outcome.Win) { Assert.AreEqual(0, b.Heart.Hp); Assert.Less(b.DinosAlive, b.Units.Count, "a win still costs dinos"); }
+            else Assert.Greater(b.Heart.Hp, 0);
         }
 
         [Test]
-        public void WeakDeploymentIsWipedOutWithinTheRaidWindow()
+        public void RaidClockEndsAtThreeMinutes()
         {
-            var b = new Battle(IsleLayout.SunscaleCove(), Presets.Weak());
-            b.RunToEnd();
-            Assert.AreEqual(Outcome.LoseWipedOut, b.Outcome);
-            Assert.Greater(b.Heart.Hp, 0);
-            Assert.AreEqual(0, b.DinosAlive);
-            Assert.That(b.Seconds, Is.InRange(120f, 240f), "raid length " + b.Seconds + "s");
-        }
-
-        [Test]
-        public void RushIsWipedOutQuickly()
-        {
-            var b = new Battle(IsleLayout.SunscaleCove(), Presets.Rush());
-            b.RunToEnd();
-            Assert.AreEqual(Outcome.LoseWipedOut, b.Outcome);
-        }
-
-        [Test]
-        public void RaidClockEndsAStalledRaidAtFourMinutes()
-        {
-            var b = new Battle(IsleLayout.SunscaleCove(), Presets.Short());
-            b.RunToEnd();
+            var b = T.Run(T.P(0, "short"));
             Assert.AreEqual(Outcome.LoseTimeUp, b.Outcome);
             Assert.AreEqual(Rules.MaxRaidTicks, b.Tick);
-            Assert.Greater(b.DinosAlive, 0);
+            Assert.AreEqual(180 * Rules.TickHz, Rules.MaxRaidTicks, "QA M1 note 3: the 4:00 timeout was cut to 3:00");
+        }
+
+        [Test]
+        public void AFlockThatHitsNothingFor25SecondsHasStalled()
+        {
+            var isle = IsleLayout.Custom("Long Spit", new[]
+            {
+                "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+                "~s,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,RR~",
+                "~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,RR~",
+                "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+            }, 5000);
+            var b = new Battle(isle, Presets.Make(0, "A"), Roster.Starter());
+            b.RunToEnd();
+            Assert.AreEqual(Outcome.LoseStalled, b.Outcome);
+            Assert.AreEqual(Rules.LandingDelayTicks + Rules.StallTicks, b.Tick);
+            Assert.AreEqual(5000, b.Heart.Hp);
         }
 
         [Test]
         public void RoostHeartIsTheOnlyWinCondition()
         {
-            var b = new Battle(IsleLayout.SunscaleCove(), Presets.Strong());
+            var e = T.P(2, "strong");
+            var b = new Battle(IsleLayout.ById(2), e.Plan, e.Roster);
             while (!b.Finished)
             {
                 b.Step();
@@ -178,15 +193,140 @@ namespace DinoWorlds.Tests
             Assert.AreEqual(Outcome.Win, b.Outcome);
         }
 
+        /// <summary>QA M1 note 2: 200 of 210 full-flock combos won. Now where and what you land decides it.</summary>
         [Test]
-        public void PeckTowersShootAndDinosStrikeBack()
+        public void DeploymentChoicesMatterOnShoreOne()
         {
-            var b = new Battle(IsleLayout.SunscaleCove(), Presets.Strong());
-            int shots = 0, strikes = 0;
+            var isle = IsleLayout.DriftwoodCove();
+            var ro = Roster.Starter();
+            int wins = 0, total = 0;
+            for (int a = 0; a < isle.ShoreSlots.Length; a++)
+                for (int b = a + 1; b < isle.ShoreSlots.Length; b++)
+                    for (int c = b + 1; c < isle.ShoreSlots.Length; c++)
+                    {
+                        var r = new Battle(isle, Presets.Make(a, "AVV", b, "AVV", c, "AVV"), ro); r.RunToEnd();
+                        total++; if (r.Outcome == Outcome.Win) wins++;
+                    }
+            Assert.AreEqual(120, total);
+            Assert.That(wins, Is.InRange(10, 70), "beach choice must matter: " + wins + "/" + total + " win");
+            // composition matters too: an all-tank flock cannot finish the heart
+            var tanks = new Battle(isle, Presets.Make(0, "AA", 1, "AA", 2, "AA"), ro); tanks.RunToEnd();
+            Assert.AreNotEqual(Outcome.Win, tanks.Outcome);
+        }
+    }
+
+    public class SpeciesAndDefenseTests
+    {
+        [Test]
+        public void FourSpeciesWithDistinctRoles()
+        {
+            var v = Rules.Stats(DinoKind.Velociraptor); var a = Rules.Stats(DinoKind.Ankylosaurus);
+            var d = Rules.Stats(DinoKind.Dilophosaurus); var t = Rules.Stats(DinoKind.Tyrannosaurus);
+            Assert.Greater(v.Speed, d.Speed); Assert.Greater(d.Speed, a.Speed); Assert.Greater(a.Speed, t.Speed);
+            Assert.Greater(t.Hp, a.Hp); Assert.Greater(a.Hp, d.Hp); Assert.Greater(d.Hp, v.Hp);
+            Assert.Greater(d.Range, Rules.Defense(StructureKind.PeckTower).Range, "Dilophosaurus out-ranges a Peck Tower");
+            Assert.AreEqual(0, v.Range); Assert.AreEqual(0, t.Range);
+            Assert.AreEqual(TargetPref.Nearest, v.Pref); Assert.AreEqual(TargetPref.Defenses, a.Pref);
+            Assert.AreEqual(TargetPref.Defenses, d.Pref); Assert.AreEqual(TargetPref.Heart, t.Pref);
+            Assert.AreEqual(1, v.Space); Assert.AreEqual(4, t.Space);
+            var v3 = Rules.Stats(DinoKind.Velociraptor, 3);
+            Assert.AreEqual(v.Hp * 150 / 100, v3.Hp); Assert.AreEqual(v.Damage * 150 / 100, v3.Damage);
+            for (int k = 0; k < Rules.SpeciesCount; k++) { DinoKind back; Assert.IsTrue(Rules.TryKindFromLetter(Rules.Letter((DinoKind)k), out back)); Assert.AreEqual((DinoKind)k, back); }
+        }
+
+        [Test]
+        public void DilophosaurusSpitsFromRangeAndTyrannosaurusGoesForTheHeart()
+        {
+            var e = T.P(2, "strong");
+            var b = new Battle(IsleLayout.ById(2), e.Plan, e.Roster);
+            int spits = 0; bool trexAtHeart = false;
             while (!b.Finished)
             {
                 b.Step();
-                foreach (var e in b.Events) { if (e.Type == SimEventType.TowerShot) shots++; if (e.Type == SimEventType.DinoStrike) strikes++; }
+                foreach (var u in b.Units)
+                    if (u.Kind == DinoKind.Tyrannosaurus && u.Alive && u.Target >= 0 && b.Structures[u.Target].Def.Kind == StructureKind.RoostHeart) trexAtHeart = true;
+                foreach (var ev in b.Events)
+                    if (ev.Type == SimEventType.DinoSpit)
+                    {
+                        spits++;
+                        long dx = ev.Ax - ev.Bx, dy = ev.Ay - ev.By;
+                        Assert.Greater(dx * dx + dy * dy, 1500L * 1500L, "spits from a distance, not in melee");
+                        Assert.AreEqual(DinoKind.Dilophosaurus, b.Units[ev.Source].Kind);
+                    }
+            }
+            Assert.Greater(spits, 10);
+            Assert.IsTrue(trexAtHeart);
+        }
+
+        [Test]
+        public void FanSpitterSplashesRaptorClusters()
+        {
+            var isle = IsleLayout.CoralShallows();
+            var b = new Battle(isle, Presets.Make(0, "VVVV", 1, "VVVV", 2, "VVVV"), Roster.ForHatchery(2, 1));
+            int maxHit = 0, fans = 0;
+            var sp = Rules.Defense(StructureKind.FanSpitter).Splash;
+            while (!b.Finished)
+            {
+                b.Step();
+                foreach (var ev in b.Events)
+                {
+                    if (ev.Type != SimEventType.FanSpit) continue;
+                    fans++;
+                    int hit = 0;
+                    foreach (var u in b.Units) { long dx = u.X - ev.Bx, dy = u.Y - ev.By; if (u.Spawned && dx * dx + dy * dy <= (long)sp * sp) hit++; }
+                    if (hit > maxHit) maxHit = hit;
+                }
+            }
+            Assert.Greater(fans, 5);
+            Assert.GreaterOrEqual(maxHit, 3, "one spit catches a cluster");
+        }
+
+        [Test]
+        public void BoulderNestLobsSlowShotsAtTanksAndHeavies()
+        {
+            var e = T.P(2, "strong");
+            var b = new Battle(IsleLayout.ById(2), e.Plan, e.Roster);
+            var launched = new Dictionary<int, int>();
+            int heavyTargets = 0, launches = 0, impacts = 0;
+            var flight = Rules.Defense(StructureKind.BoulderNest).Flight;
+            while (!b.Finished)
+            {
+                b.Step();
+                foreach (var ev in b.Events)
+                {
+                    if (ev.Type == SimEventType.BoulderLaunch)
+                    {
+                        launches++;
+                        var k = b.Units[ev.Target].Kind;
+                        if (k == DinoKind.Ankylosaurus || k == DinoKind.Tyrannosaurus) heavyTargets++;
+                        launched[b.Tick] = launched.ContainsKey(b.Tick) ? launched[b.Tick] + 1 : 1;
+                    }
+                    if (ev.Type == SimEventType.BoulderImpact)
+                    {
+                        impacts++;
+                        Assert.IsTrue(launched.ContainsKey(b.Tick - flight), "impact lands " + flight + " ticks after launch");
+                    }
+                }
+            }
+            Assert.Greater(launches, 3);
+            Assert.GreaterOrEqual(impacts, launches - 2);
+            Assert.Greater(heavyTargets * 2, launches, "mostly aimed at tanks and heavies");
+        }
+
+        [Test]
+        public void PeckTowersShootHedgesPrickAndDinosStrikeBack()
+        {
+            var b = new Battle(IsleLayout.DriftwoodCove(), T.P(0, "strong").Plan, Roster.Starter());
+            int shots = 0, strikes = 0, pricks = 0;
+            while (!b.Finished)
+            {
+                b.Step();
+                foreach (var e in b.Events)
+                {
+                    if (e.Type == SimEventType.TowerShot) shots++;
+                    if (e.Type == SimEventType.DinoStrike) strikes++;
+                    if (e.Type == SimEventType.HedgePrick) pricks++;
+                }
             }
             Assert.Greater(shots, 50);
             Assert.Greater(strikes, 50);
@@ -198,25 +338,27 @@ namespace DinoWorlds.Tests
         [Test]
         public void DeployStartBattleResultRetry()
         {
-            var s = new RaidSession(IsleLayout.SunscaleCove());
+            var s = new RaidSession(IsleLayout.DriftwoodCove(), Roster.Starter());
             Assert.AreEqual(RaidPhase.Deploy, s.Phase);
             Assert.IsFalse(s.Start(), "cannot start with nothing deployed");
+            Assert.AreEqual(StartRefusal.NoCraft, s.WhyNotStart());
 
-            // build Presets.Strong() by hand through the same API the UI uses
-            int[] slots = { 4, 5, 6, 3 };
-            foreach (int slot in slots)
+            // build the Shore 1 'strong' preset by hand through the same API the UI uses
+            foreach (int slot in new[] { 0, 1, 2 })
             {
                 Assert.IsTrue(s.ClickShoreSlot(slot));
+                if (slot == 0) Assert.AreEqual(StartRefusal.EmptyCraft, s.WhyNotStart());
                 Assert.IsTrue(s.AddDino(DinoKind.Ankylosaurus));
                 Assert.IsTrue(s.AddDino(DinoKind.Velociraptor));
                 Assert.IsTrue(s.AddDino(DinoKind.Velociraptor));
             }
-            Assert.AreEqual(Presets.Strong().Describe(), s.Plan.Describe());
+            Assert.AreEqual(StartRefusal.None, s.WhyNotStart());
+            Assert.AreEqual(T.P(0, "strong").Plan.Describe(), s.Plan.Describe());
             Assert.IsTrue(s.Start());
             Assert.AreEqual(RaidPhase.Battle, s.Phase);
 
             // no mid-battle commands: every deployment edit is refused once the fight starts
-            Assert.IsFalse(s.ClickShoreSlot(0));
+            Assert.IsFalse(s.ClickShoreSlot(5));
             Assert.IsFalse(s.AddDino(DinoKind.Velociraptor));
             Assert.IsFalse(s.RemoveDino());
             Assert.IsFalse(s.RemoveDino(DinoKind.Ankylosaurus));
@@ -232,7 +374,7 @@ namespace DinoWorlds.Tests
             s.Retry();
             Assert.AreEqual(RaidPhase.Deploy, s.Phase);
             Assert.IsNull(s.Battle);
-            Assert.AreEqual(Presets.Strong().Describe(), s.Plan.Describe(), "retry keeps the last plan for tweaking");
+            Assert.AreEqual(T.P(0, "strong").Plan.Describe(), s.Plan.Describe(), "retry keeps the last plan for tweaking");
 
             Assert.IsTrue(s.Start());
             while (s.Phase == RaidPhase.Battle) s.Step();
@@ -243,8 +385,8 @@ namespace DinoWorlds.Tests
         [Test]
         public void LoseThenRetryWithABetterPlanWins()
         {
-            var s = new RaidSession(IsleLayout.SunscaleCove());
-            s.SetPlan(Presets.Weak());
+            var s = new RaidSession(IsleLayout.DriftwoodCove(), Roster.Starter());
+            s.SetPlan(T.P(0, "weak").Plan);
             Assert.IsTrue(s.Start());
             while (s.Phase == RaidPhase.Battle) s.Step();
             Assert.AreEqual(Outcome.LoseWipedOut, s.Battle.Outcome);
@@ -252,38 +394,53 @@ namespace DinoWorlds.Tests
             Assert.AreEqual(RaidPhase.Deploy, s.Phase);
             s.ClearPlan();
             Assert.AreEqual(0, s.Plan.Population);
-            s.SetPlan(Presets.Strong());
+            s.SetPlan(T.P(0, "strong").Plan);
             Assert.IsTrue(s.Start());
             while (s.Phase == RaidPhase.Battle) s.Step();
             Assert.AreEqual(Outcome.Win, s.Battle.Outcome);
         }
 
         [Test]
-        public void DeploymentLimitsAreEnforced()
+        public void FlockSpaceCraftSpaceAndSpeciesLimitsAreEnforced()
         {
-            var isle = IsleLayout.SunscaleCove();
-            var s = new RaidSession(isle);
+            var isle = IsleLayout.DriftwoodCove();
+            var s = new RaidSession(isle, Roster.Starter());
+            Assert.AreEqual(Deployment.AddResult.NoCraft, s.CheckAdd(DinoKind.Velociraptor));
             Assert.IsTrue(s.ClickShoreSlot(0));
             Assert.IsTrue(s.ClickShoreSlot(0), "clicking an existing craft selects it");
             Assert.AreEqual(1, s.Plan.Crafts.Count);
-            for (int i = 0; i < Rules.CraftCapacity; i++) Assert.IsTrue(s.AddDino(DinoKind.Velociraptor));
-            Assert.IsFalse(s.AddDino(DinoKind.Velociraptor), "craft capacity");
+            Assert.AreEqual(Deployment.AddResult.Locked, s.CheckAdd(DinoKind.Dilophosaurus), "not hatched yet");
+            Assert.IsFalse(s.AddDino(DinoKind.Tyrannosaurus));
+            Assert.IsTrue(s.AddDino(DinoKind.Ankylosaurus)); // 2 space
+            Assert.IsTrue(s.AddDino(DinoKind.Velociraptor)); // 3
+            Assert.IsTrue(s.AddDino(DinoKind.Velociraptor)); // 4
+            Assert.AreEqual(Deployment.AddResult.CraftFull, s.CheckAdd(DinoKind.Velociraptor));
             Assert.IsTrue(s.ClickShoreSlot(1)); Assert.IsTrue(s.ClickShoreSlot(2)); Assert.IsTrue(s.ClickShoreSlot(3));
             Assert.IsFalse(s.ClickShoreSlot(4), "max craft");
-            Assert.IsFalse(s.CanStart, "empty craft blocks start");
-            for (int c = 1; c < 4; c++) { Assert.IsTrue(s.SelectCraft(c)); for (int i = 0; i < Rules.CraftCapacity; i++) Assert.IsTrue(s.AddDino(DinoKind.Ankylosaurus)); }
-            Assert.AreEqual(Rules.PopulationCap, s.Plan.Population);
+            Assert.AreEqual(StartRefusal.EmptyCraft, s.WhyNotStart());
+            for (int c = 1; c < 3; c++) { Assert.IsTrue(s.SelectCraft(c)); Assert.IsTrue(s.AddDino(DinoKind.Ankylosaurus)); Assert.IsTrue(s.AddDino(DinoKind.Ankylosaurus)); }
+            Assert.AreEqual(12, s.Plan.Space);
+            Assert.IsTrue(s.SelectCraft(3));
+            Assert.AreEqual(Deployment.AddResult.FlockFull, s.CheckAdd(DinoKind.Velociraptor), "12 flock space at Hatchery 1");
+            Assert.IsTrue(s.SelectCraft(2)); Assert.IsTrue(s.RemoveDino());
+            Assert.IsTrue(s.SelectCraft(3)); Assert.IsTrue(s.AddDino(DinoKind.Velociraptor));
             Assert.IsTrue(s.CanStart);
-            Assert.IsTrue(s.RemoveDino());
             Assert.IsTrue(s.RemoveSelectedCraft());
             Assert.AreEqual(3, s.Plan.Crafts.Count);
             Assert.IsTrue(s.SelectCraft(0));
-            Assert.IsFalse(s.RemoveDino(DinoKind.Ankylosaurus), "craft 0 carries only raptors");
+            Assert.IsFalse(s.RemoveDino(DinoKind.Dilophosaurus));
             Assert.IsTrue(s.RemoveDino(DinoKind.Velociraptor));
-            Assert.AreEqual(2, s.Plan.Crafts[0].Load.Count);
             Assert.IsFalse(s.SelectCraft(7));
             Assert.IsFalse(s.ClickShoreSlot(-1));
             Assert.IsFalse(s.ClickShoreSlot(isle.ShoreSlots.Length));
+
+            // two Tyrannosaurus per raid at most, and a T fills a whole craft
+            var full = new RaidSession(IsleLayout.PinecrestRidge(), Roster.ForHatchery(3, 1));
+            for (int i = 0; i < 3; i++) { Assert.IsTrue(full.ClickShoreSlot(i)); if (i < 2) Assert.IsTrue(full.AddDino(DinoKind.Tyrannosaurus)); }
+            Assert.AreEqual(Deployment.AddResult.KindLimit, full.CheckAdd(DinoKind.Tyrannosaurus));
+            Assert.IsTrue(full.AddDino(DinoKind.Dilophosaurus));
+            Assert.IsTrue(full.SelectCraft(0));
+            Assert.AreEqual(Deployment.AddResult.CraftFull, full.CheckAdd(DinoKind.Velociraptor));
         }
     }
 }

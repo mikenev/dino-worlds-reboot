@@ -8,14 +8,17 @@ using DinoWorlds.Game;
 
 namespace DinoWorlds.EditorTools
 {
-    /// <summary>Generates the M1 scene/material from code and builds WebGL. Batchmode: -executeMethod DinoWorlds.EditorTools.BuildWeb.Build</summary>
+    /// <summary>
+    /// Generates the scene/material from code (GenerateOnly, committed) and builds WebGL from the committed scene.
+    /// Build never rewrites Main.unity unless it is missing (QA M1). Batchmode: -executeMethod DinoWorlds.EditorTools.BuildWeb.Build
+    /// </summary>
     public static class BuildWeb
     {
         public const string ScenePath = "Assets/DinoWorlds/Scenes/Main.unity";
         public const string MaterialPath = "Assets/DinoWorlds/Materials/ToyBase.mat";
         const string Art = "Assets/DinoWorlds/Art/";
         const string Audio = "Assets/DinoWorlds/Audio/";
-        public const string DefaultOut = "/workspace/dino-worlds-reboot-build/webgl-m1";
+        public const string DefaultOut = "/workspace/dino-worlds-reboot-build/webgl-m2";
 
         [MenuItem("Dino Worlds/Regenerate Main Scene")]
         public static void GenerateScene()
@@ -74,19 +77,32 @@ namespace DinoWorlds.EditorTools
             gc.CubeMesh = Resources.GetBuiltinResource<Mesh>("Cube.fbx");
             gc.SphereMesh = Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
             gc.CylinderMesh = Resources.GetBuiltinResource<Mesh>("Cylinder.fbx");
-            // Art Dev's Checkpoint 2 sample pack and Audio Dev's samples (approved for the reboot)
-            gc.RaptorModel = AssetDatabase.LoadAssetAtPath<GameObject>(Art + "Models/DW_Velociraptor.fbx");
-            gc.AnkyloModel = AssetDatabase.LoadAssetAtPath<GameObject>(Art + "Models/DW_Ankylosaurus.fbx");
-            gc.RaptorCard = AssetDatabase.LoadAssetAtPath<Texture2D>(Art + "UI/Card_Velociraptor.png");
-            gc.AnkyloCard = AssetDatabase.LoadAssetAtPath<Texture2D>(Art + "UI/Card_Ankylosaurus.png");
+            // Art Dev's Checkpoint 2 sample pack + M2 pack, Audio Dev's samples + M2 pack (all approved for the reboot)
+            var a = gc.Art;
+            a.Raptor = Model("DW_Velociraptor"); a.Ankylo = Model("DW_Ankylosaurus");
+            a.Dilo = Model("M2/DW_Dilophosaurus"); a.TRex = Model("M2/DW_Tyrannosaurus");
+            a.Heart = Model("M2/DW_Def_RoostHeart"); a.Peck = Model("M2/DW_Def_PeckTower"); a.Fan = Model("M2/DW_Def_FanSpitter");
+            a.Boulder = Model("M2/DW_Def_BoulderNest"); a.Hedge = Model("M2/DW_Def_SpikeHedge_Segment");
+            a.ShorePalm = Model("M2/DW_Prop_Shore_Palm"); a.ShoreRock = Model("M2/DW_Prop_Shore_Rock"); a.ShoreBush = Model("M2/DW_Prop_Shore_Bush");
+            a.ShoreDriftwood = Model("M2/DW_Prop_Shore_Driftwood"); a.CoralClump = Model("M2/DW_Prop_Coral_Clump"); a.CoralSeaStack = Model("M2/DW_Prop_Coral_SeaStack");
+            a.RidgePine = Model("M2/DW_Prop_Ridge_Pine"); a.RidgeCliff = Model("M2/DW_Prop_Ridge_Cliff"); a.RidgeFern = Model("M2/DW_Prop_Ridge_Fern");
+            a.CalderaBasalt = Model("M2/DW_Prop_Caldera_Basalt"); a.CalderaSteamVent = Model("M2/DW_Prop_Caldera_SteamVent"); a.CalderaAmber = Model("M2/DW_Prop_Caldera_AmberCrystals");
+            a.HomeTile = Model("Home/DW_Home_Tile"); a.HomeHeart = Model("Home/DW_Home_RoostHeart"); a.Hatchery = Model("Home/DW_Home_Hatchery");
+            a.AmberPit = Model("Home/DW_Home_AmberPit"); a.Workshop = Model("Home/DW_Home_Workshop");
+            a.NestEggs = Model("Home/DW_Home_Nest_Eggs"); a.NestFlowers = Model("Home/DW_Home_Nest_Flowers"); a.NestHatchling = Model("Home/DW_Home_Nest_Hatchling");
+            a.CardRaptor = Tex("Card_Velociraptor"); a.CardAnkylo = Tex("Card_Ankylosaurus"); a.CardDilo = Tex("Card_Dilophosaurus"); a.CardTRex = Tex("Card_Tyrannosaurus");
+            a.IconAmber = Tex("DW_Icon_Amber_64"); a.IconShards = Tex("DW_Icon_BoneShards_64");
             gc.TitleFont = AssetDatabase.LoadAssetAtPath<Font>("Assets/DinoWorlds/Fonts/LuckiestGuy/LuckiestGuy-Regular.ttf");
             gc.BodyFont = AssetDatabase.LoadAssetAtPath<Font>("Assets/DinoWorlds/Fonts/Baloo2/Baloo2-wght.ttf");
-            gc.Music = AssetDatabase.LoadAssetAtPath<AudioClip>(Audio + "home_roost_loop.ogg");
-            gc.CraftSplash = AssetDatabase.LoadAssetAtPath<AudioClip>(Audio + "craft_splash.ogg");
-            gc.RaptorChirp = AssetDatabase.LoadAssetAtPath<AudioClip>(Audio + "raptor_chirp.ogg");
-            gc.TowerPeck = AssetDatabase.LoadAssetAtPath<AudioClip>(Audio + "tower_peck.ogg");
-            foreach (var pair in new UnityEngine.Object[] { gc.RaptorModel, gc.AnkyloModel, gc.RaptorCard, gc.AnkyloCard, gc.TitleFont, gc.BodyFont, gc.Music, gc.CraftSplash, gc.RaptorChirp, gc.TowerPeck })
-                if (pair == null) Debug.LogWarning("DW: a sample-pack asset failed to load; the game falls back to placeholders for it");
+            var au = gc.Sound;
+            au.HomeLoop = Clip("home_roost_loop"); au.BattleLoop = Clip("battle_loop");
+            au.CraftSplash = Clip("craft_splash"); au.RaptorChirp = Clip("raptor_chirp");
+            au.AnkyloCall = Clip("ankylosaurus_call"); au.DiloCall = Clip("dilophosaurus_call"); au.TRexCall = Clip("tyrannosaurus_call");
+            au.PeckShot = Clip("peck_tower_shot"); au.PeckHit = Clip("tower_peck"); au.FanShot = Clip("fan_spitter_shot");
+            au.HedgeCrunch = Clip("spike_hedge_crunch"); au.BoulderShot = Clip("boulder_nest_shot"); au.BoulderImpact = Clip("boulder_nest_impact");
+            au.RoostCrack = Clip("roost_crack"); au.AmberPickup = Clip("amber_pickup"); au.ShardPickup = Clip("bone_shard_pickup");
+            au.WinSting = Clip("win_sting"); au.LoseSting = Clip("lose_sting");
+            if (gc.TitleFont == null || gc.BodyFont == null) Debug.LogWarning("DW: a font failed to load");
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
@@ -94,11 +110,34 @@ namespace DinoWorlds.EditorTools
             Debug.Log("DW: scene generated at " + ScenePath);
         }
 
+        static GameObject Model(string name)
+        {
+            var go = AssetDatabase.LoadAssetAtPath<GameObject>(Art + "Models/" + name + ".fbx");
+            if (go == null) Debug.LogWarning("DW: missing model " + name + " (placeholder used)");
+            return go;
+        }
+
+        static Texture2D Tex(string name)
+        {
+            var t = AssetDatabase.LoadAssetAtPath<Texture2D>(Art + "UI/" + name + ".png");
+            if (t == null) Debug.LogWarning("DW: missing texture " + name + " (placeholder used)");
+            return t;
+        }
+
+        static AudioClip Clip(string name)
+        {
+            var c = AssetDatabase.LoadAssetAtPath<AudioClip>(Audio + name + ".ogg");
+            if (c == null) Debug.LogWarning("DW: missing audio " + name + " (silent)");
+            return c;
+        }
+
         public static void Build()
         {
             try
             {
-                GenerateScene();
+                // Build from the committed scene; only generate it when it does not exist (QA M1: builds rewrote Main.unity).
+                if (!File.Exists(ScenePath)) GenerateScene();
+                EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
                 PlayerSettings.productName = "Dino Worlds";
                 PlayerSettings.companyName = "mikenev";
                 PlayerSettings.defaultWebScreenWidth = 1280;

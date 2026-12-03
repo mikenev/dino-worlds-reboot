@@ -48,6 +48,49 @@ namespace DinoWorlds.Game
         public static readonly Color Bush = new Color(0.58f, 0.84f, 0.40f);
         public static readonly Color Trunk = new Color(0.62f, 0.44f, 0.28f);
         public static readonly Color Flower = new Color(0.95f, 0.55f, 0.70f);
+        // M2 species accents (Art Dev's M2 pack) and role discs under each dino
+        public static readonly Color Dilo = new Color(0.25f, 0.72f, 0.66f);        // teal
+        public static readonly Color DiloDark = new Color(0.13f, 0.48f, 0.45f);
+        public static readonly Color TRex = new Color(0.96f, 0.64f, 0.30f);        // amber
+        public static readonly Color TRexDark = new Color(0.72f, 0.38f, 0.18f);
+        public static readonly Color FanHead = new Color(1.00f, 0.80f, 0.25f);
+        public static readonly Color BoulderGrey = new Color(0.62f, 0.62f, 0.66f);
+        public static readonly Color Spit = new Color(0.45f, 0.95f, 0.70f);
+        public static readonly Color Spray = new Color(1.00f, 0.62f, 0.30f);
+        public static readonly Color Dust = new Color(0.86f, 0.80f, 0.70f);
+        public static readonly Color RangeFan = new Color(1.00f, 0.66f, 0.28f);
+        public static readonly Color RangeBoulder = new Color(0.98f, 0.45f, 0.42f);
+        public static readonly Color RangeMin = new Color(0.30f, 0.33f, 0.42f);
+        public static readonly Color GhostOk = new Color(0.45f, 0.92f, 0.40f);
+        public static readonly Color GhostBad = new Color(0.98f, 0.35f, 0.32f);
+        public static readonly Color Gold = new Color(1f, 0.80f, 0.20f);
+
+        public static Color SpeciesColor(DinoKind k)
+        {
+            switch (k)
+            {
+                case DinoKind.Velociraptor: return Raptor;
+                case DinoKind.Ankylosaurus: return new Color(0.48f, 0.60f, 0.80f);
+                case DinoKind.Dilophosaurus: return Dilo;
+                default: return TRex;
+            }
+        }
+
+        /// <summary>Instance one of Art Dev's static meshes: keep the FBX root's own rotation and scale (axis conversion), shrink by factor.</summary>
+        public static GameObject Model(GameObject prefab, Transform parent, float factor, Vector3 localPos, float yaw = 0f)
+        {
+            var holder = new GameObject(prefab.name).transform;
+            holder.SetParent(parent, false);
+            holder.localPosition = localPos;
+            holder.localEulerAngles = new Vector3(0, yaw, 0);
+            var m = Object.Instantiate(prefab, holder, false);
+            m.name = "Mesh";
+            m.transform.localPosition = Vector3.zero;
+            m.transform.localRotation = prefab.transform.localRotation;
+            m.transform.localScale = prefab.transform.localScale * factor;
+            foreach (var c in m.GetComponentsInChildren<Collider>()) Object.Destroy(c);
+            return holder.gameObject;
+        }
 
         static Material _base;
         static readonly Dictionary<Color, Material> Cache = new Dictionary<Color, Material>();

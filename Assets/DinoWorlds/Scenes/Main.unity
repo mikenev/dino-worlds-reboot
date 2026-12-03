@@ -119,7 +119,7 @@ NavMeshSettings:
     debug:
       m_Flags: 0
   m_NavMeshData: {fileID: 0}
---- !u!1 &661357599
+--- !u!1 &1205131
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -127,8 +127,8 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 661357601}
-  - component: {fileID: 661357600}
+  - component: {fileID: 1205133}
+  - component: {fileID: 1205132}
   m_Layer: 0
   m_Name: Game
   m_TagString: Untagged
@@ -136,43 +136,89 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!114 &661357600
+--- !u!114 &1205132
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 661357599}
+  m_GameObject: {fileID: 1205131}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 871bdc1b1572adaac9434a846019708e, type: 3}
   m_Name: 
   m_EditorClassIdentifier: DinoWorlds.Game::DinoWorlds.Game.GameController
   BaseMaterial: {fileID: 2100000, guid: 98ddca35304ce06d6b7aabb129e45cb4, type: 2}
-  Sun: {fileID: 1093690484}
-  RaptorModel: {fileID: 919132149155446097, guid: 5deab688606d4613b84557ddf5ddf6a0, type: 3}
-  AnkyloModel: {fileID: 919132149155446097, guid: ae440eed107de0fc899b73155a770745, type: 3}
-  RaptorCard: {fileID: 2800000, guid: ec3fca862c480793584ba551e3c43ba1, type: 3}
-  AnkyloCard: {fileID: 2800000, guid: 436df4a2ee782b5c891fc8b4c0c760c3, type: 3}
+  Sun: {fileID: 1077367537}
   TitleFont: {fileID: 12800000, guid: be45fa2e21bd7a907b6ef3a9085e6a55, type: 3}
   BodyFont: {fileID: 12800000, guid: 5e8d189fbf446ba8192f0176e41ec64f, type: 3}
   CubeMesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
   SphereMesh: {fileID: 10200, guid: 0000000000000000e000000000000000, type: 0}
   CylinderMesh: {fileID: 10203, guid: 0000000000000000e000000000000000, type: 0}
-  Music: {fileID: 8300000, guid: dad54963f5fe83c0ba2049bbc00a2097, type: 3}
-  CraftSplash: {fileID: 8300000, guid: cae941a8202360b0487d1a9b4f14b581, type: 3}
-  RaptorChirp: {fileID: 8300000, guid: 4b3efede14ba6662cb27afd3fc7b4915, type: 3}
-  TowerPeck: {fileID: 8300000, guid: a0c04f3c69b8bd0d3ac6a5e386e848ac, type: 3}
-  MusicVolume: 0.45
-  SfxVolume: 0.8
+  Art:
+    Raptor: {fileID: 919132149155446097, guid: 5deab688606d4613b84557ddf5ddf6a0, type: 3}
+    Ankylo: {fileID: 919132149155446097, guid: ae440eed107de0fc899b73155a770745, type: 3}
+    Dilo: {fileID: 919132149155446097, guid: 37a75606e6a0d9cec8d828fb0bc07952, type: 3}
+    TRex: {fileID: 919132149155446097, guid: 25a3410e0fd29aaf98711859a5b80411, type: 3}
+    Heart: {fileID: 919132149155446097, guid: fb84862e4af020966965b7c5c891ff3f, type: 3}
+    Peck: {fileID: 919132149155446097, guid: dead1967cead63d3a884e074abfb6da1, type: 3}
+    Fan: {fileID: 919132149155446097, guid: c681e5a613a6db0a79f6c399b62269ce, type: 3}
+    Boulder: {fileID: 919132149155446097, guid: 06cff4ad0465b90189962faaa11575fc, type: 3}
+    Hedge: {fileID: 919132149155446097, guid: cfa92735910c47a27aeef3ca511b707a, type: 3}
+    ShorePalm: {fileID: 919132149155446097, guid: d24ad76613bf68c33a12ee285d16444a, type: 3}
+    ShoreRock: {fileID: 919132149155446097, guid: cb5e39f2c0cc7c42e8217d7d8eb8a105, type: 3}
+    ShoreBush: {fileID: 919132149155446097, guid: 5a5deab290e1b2d6b85530b0d8280c5b, type: 3}
+    ShoreDriftwood: {fileID: 919132149155446097, guid: d6a6e98e12af07dd9834eccc7f46bad7, type: 3}
+    CoralClump: {fileID: 919132149155446097, guid: 41f976a6b2341e7bf8435999d2fdb8af, type: 3}
+    CoralSeaStack: {fileID: 919132149155446097, guid: 750624cafe697011c89e60126b820d58, type: 3}
+    RidgePine: {fileID: 919132149155446097, guid: 0244761b4ddadab2fa07fcd1dc3c360a, type: 3}
+    RidgeCliff: {fileID: 919132149155446097, guid: 380af2a37c9f2b714bc3ae107a13b750, type: 3}
+    RidgeFern: {fileID: 919132149155446097, guid: 332a71247771be2c28c94b29af17e9e4, type: 3}
+    CalderaBasalt: {fileID: 919132149155446097, guid: 97ace306189f9dd00936983dd2bd06be, type: 3}
+    CalderaSteamVent: {fileID: 919132149155446097, guid: a39ab9d79f24c4fb3a32147251d251ac, type: 3}
+    CalderaAmber: {fileID: 919132149155446097, guid: 39c5a6e6a45e0aa6fbde3e1cfbb8c8c5, type: 3}
+    HomeTile: {fileID: 919132149155446097, guid: 446863697b54024bc8d052272fe2d269, type: 3}
+    HomeHeart: {fileID: 919132149155446097, guid: 49f4110f0d56a11f2ad88a28bb9112ce, type: 3}
+    Hatchery: {fileID: 919132149155446097, guid: 372dcecfd1d4223ada6048f1fd340a85, type: 3}
+    AmberPit: {fileID: 919132149155446097, guid: 5484be192e10e9fa19dc67a07ad1e873, type: 3}
+    Workshop: {fileID: 919132149155446097, guid: 5de9b04be1870b209ae51a851b1b407a, type: 3}
+    NestEggs: {fileID: 919132149155446097, guid: 2fd7542c20a8eb376bb503c445754d61, type: 3}
+    NestFlowers: {fileID: 919132149155446097, guid: 192179ffbf97ef879b07dd6b1cff7020, type: 3}
+    NestHatchling: {fileID: 919132149155446097, guid: a866345487ef9fec6a70cf39feb183ea, type: 3}
+    CardRaptor: {fileID: 2800000, guid: ec3fca862c480793584ba551e3c43ba1, type: 3}
+    CardAnkylo: {fileID: 2800000, guid: 436df4a2ee782b5c891fc8b4c0c760c3, type: 3}
+    CardDilo: {fileID: 2800000, guid: a85e7c05fc482b3efa8f01e7ce6bf1b6, type: 3}
+    CardTRex: {fileID: 2800000, guid: 0b5eb94001d88737092d05a80adbe6c1, type: 3}
+    IconAmber: {fileID: 2800000, guid: 6e00439c58db38a9cae32719adb6dd2a, type: 3}
+    IconShards: {fileID: 2800000, guid: 30bd3b5f5a47515c485d98beb55e84dd, type: 3}
+  Sound:
+    HomeLoop: {fileID: 8300000, guid: dad54963f5fe83c0ba2049bbc00a2097, type: 3}
+    BattleLoop: {fileID: 8300000, guid: 71f611d35bdc63197922ac9f350480d3, type: 3}
+    CraftSplash: {fileID: 8300000, guid: cae941a8202360b0487d1a9b4f14b581, type: 3}
+    RaptorChirp: {fileID: 8300000, guid: 4b3efede14ba6662cb27afd3fc7b4915, type: 3}
+    AnkyloCall: {fileID: 8300000, guid: ce611e31e2e5a7e7da10990a64b4c562, type: 3}
+    DiloCall: {fileID: 8300000, guid: 5f0165678efd16ccba2d5f93d423f435, type: 3}
+    TRexCall: {fileID: 8300000, guid: 9d1b6e9b28b8b9b0bacce4e5afc474f3, type: 3}
+    PeckShot: {fileID: 8300000, guid: fcaa114cd71582c098e50c757ba0387c, type: 3}
+    PeckHit: {fileID: 8300000, guid: a0c04f3c69b8bd0d3ac6a5e386e848ac, type: 3}
+    FanShot: {fileID: 8300000, guid: 961585595b2440754b6a7f0cdf9300ae, type: 3}
+    HedgeCrunch: {fileID: 8300000, guid: 5392d58a58acb9c6c9624b4fb7b33b8f, type: 3}
+    BoulderShot: {fileID: 8300000, guid: d6a88e20b949926fab5a840bf6f4ba03, type: 3}
+    BoulderImpact: {fileID: 8300000, guid: efb248f408b296dbca8646563c78d5c6, type: 3}
+    RoostCrack: {fileID: 8300000, guid: a578d8e8f4c8060cc96b1059970c80a4, type: 3}
+    AmberPickup: {fileID: 8300000, guid: 2365846b20ca698d1a5641d75e53ce7e, type: 3}
+    ShardPickup: {fileID: 8300000, guid: 239f7db8896dbaca0818bd400d35eab7, type: 3}
+    WinSting: {fileID: 8300000, guid: 2ba53a3bfd013b466b3a0bc468615994, type: 3}
+    LoseSting: {fileID: 8300000, guid: dcee48db22200e8cc8ddd55bb45d97e5, type: 3}
+  MasterVolume: 0.9
   SimSpeed: 1
---- !u!4 &661357601
+--- !u!4 &1205133
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 661357599}
+  m_GameObject: {fileID: 1205131}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
@@ -181,7 +227,7 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &1093690483
+--- !u!1 &1077367536
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -189,8 +235,8 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 1093690485}
-  - component: {fileID: 1093690484}
+  - component: {fileID: 1077367538}
+  - component: {fileID: 1077367537}
   m_Layer: 0
   m_Name: Sun
   m_TagString: Untagged
@@ -198,13 +244,13 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!108 &1093690484
+--- !u!108 &1077367537
 Light:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1093690483}
+  m_GameObject: {fileID: 1077367536}
   m_Enabled: 1
   serializedVersion: 12
   m_Type: 1
@@ -263,13 +309,13 @@ Light:
   m_LightUnit: 1
   m_LuxAtDistance: 1
   m_EnableSpotReflector: 1
---- !u!4 &1093690485
+--- !u!4 &1077367538
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1093690483}
+  m_GameObject: {fileID: 1077367536}
   serializedVersion: 2
   m_LocalRotation: {x: 0.40305823, y: -0.27253202, z: 0.12708378, w: 0.8643611}
   m_LocalPosition: {x: 0, y: 0, z: 0}
@@ -278,7 +324,7 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &1319933637
+--- !u!1 &1246556223
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -286,10 +332,10 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 1319933641}
-  - component: {fileID: 1319933640}
-  - component: {fileID: 1319933639}
-  - component: {fileID: 1319933638}
+  - component: {fileID: 1246556227}
+  - component: {fileID: 1246556226}
+  - component: {fileID: 1246556225}
+  - component: {fileID: 1246556224}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -297,13 +343,13 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!114 &1319933638
+--- !u!114 &1246556224
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1319933637}
+  m_GameObject: {fileID: 1246556223}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: ce57e127ee49e19bf8a2f9419458ca49, type: 3}
@@ -311,30 +357,23 @@ MonoBehaviour:
   m_EditorClassIdentifier: DinoWorlds.Game::DinoWorlds.Game.CameraRig
   Focus: {x: 16, y: 0, z: 11}
   Distance: 38
-  MinDistance: 14
-  MaxDistance: 48
-  PanBounds:
-    serializedVersion: 2
-    x: 2
-    y: 0
-    width: 28
-    height: 22
   KeyPanSpeed: 14
---- !u!81 &1319933639
+  KeyboardEnabled: 1
+--- !u!81 &1246556225
 AudioListener:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1319933637}
+  m_GameObject: {fileID: 1246556223}
   m_Enabled: 1
---- !u!20 &1319933640
+--- !u!20 &1246556226
 Camera:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1319933637}
+  m_GameObject: {fileID: 1246556223}
   m_Enabled: 1
   serializedVersion: 2
   m_ClearFlags: 2
@@ -379,13 +418,13 @@ Camera:
   m_OcclusionCulling: 1
   m_StereoConvergence: 10
   m_StereoSeparation: 0.022
---- !u!4 &1319933641
+--- !u!4 &1246556227
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1319933637}
+  m_GameObject: {fileID: 1246556223}
   serializedVersion: 2
   m_LocalRotation: {x: 0.43837115, y: 0, z: 0, w: 0.89879405}
   m_LocalPosition: {x: 16, y: 29.94441, z: -12.395138}
@@ -398,6 +437,6 @@ Transform:
 SceneRoots:
   m_ObjectHideFlags: 0
   m_Roots:
-  - {fileID: 1319933641}
-  - {fileID: 1093690485}
-  - {fileID: 661357601}
+  - {fileID: 1246556227}
+  - {fileID: 1077367538}
+  - {fileID: 1205133}

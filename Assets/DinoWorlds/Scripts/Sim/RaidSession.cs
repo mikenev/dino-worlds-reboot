@@ -4,6 +4,9 @@ namespace DinoWorlds.Sim
 {
     public enum RaidPhase : byte { Deploy, Battle, Result }
 
+    /// <summary>Why Start was refused (shown to the player; QA M1 note: refusals need feedback).</summary>
+    public enum StartRefusal : byte { None, NotDeploying, NoCraft, EmptyCraft, OverCap }
+
     /// <summary>
     /// Deploy -> Start -> autonomous Battle -> Result -> Retry (back to Deploy, same isle, plan kept).
     /// Engine-free so the whole flow is unit-testable.
@@ -11,20 +14,31 @@ namespace DinoWorlds.Sim
     public sealed class RaidSession
     {
         public readonly IsleLayout Isle;
+        public readonly Roster Roster;
         public RaidPhase Phase { get; private set; }
         public Deployment Plan { get; private set; }
         public Battle Battle { get; private set; }
         public int Attempts { get; private set; }
         public int SelectedCraft { get; private set; } = -1;
 
-        public RaidSession(IsleLayout isle)
+        public RaidSession(IsleLayout isle, Roster roster = null)
         {
             Isle = isle;
+            Roster = roster != null ? roster.Clone() : Roster.Starter();
             Plan = new Deployment();
             Phase = RaidPhase.Deploy;
         }
 
-        public bool CanStart { get { return Phase == RaidPhase.Deploy && Plan.IsValid(Isle); } }
+        public bool CanStart { get { return Phase == RaidPhase.Deploy && Plan.IsValid(Isle, Roster); } }
+
+        public StartRefusal WhyNotStart()
+        {
+            if (Phase != RaidPhase.Deploy) return StartRefusal.NotDeploying;
+            if (Plan.Crafts.Count == 0) return StartRefusal.NoCraft;
+            foreach (var c in Plan.Crafts) if (c.Load.Count == 0) return StartRefusal.EmptyCraft;
+            if (!Plan.IsValid(Isle, Roster)) return StartRefusal.OverCap;
+            return StartRefusal.None;
+        }
 
         // --- deployment edits (only allowed before Start) ---
         public bool ClickShoreSlot(int slot)
@@ -37,7 +51,13 @@ namespace DinoWorlds.Sim
             return true;
         }
 
-        public bool AddDino(DinoKind kind) { return Phase == RaidPhase.Deploy && Plan.TryAddDino(SelectedCraft, kind); }
+        public Deployment.AddResult CheckAdd(DinoKind kind)
+        {
+            if (Phase != RaidPhase.Deploy) return Deployment.AddResult.NoCraft;
+            return Plan.CheckAdd(SelectedCraft, kind, Roster);
+        }
+
+        public bool AddDino(DinoKind kind) { return Phase == RaidPhase.Deploy && Plan.TryAddDino(SelectedCraft, kind, Roster); }
         public bool RemoveDino() { return Phase == RaidPhase.Deploy && Plan.TryRemoveLastDino(SelectedCraft); }
         public bool RemoveDino(DinoKind kind) { return Phase == RaidPhase.Deploy && Plan.TryRemoveKind(SelectedCraft, kind); }
 
@@ -62,10 +82,17 @@ namespace DinoWorlds.Sim
             SelectedCraft = -1;
         }
 
+        /// <summary>Replace the plan (QA presets, a kept plan from an earlier visit). Dinos the roster cannot field are dropped.</summary>
         public void SetPlan(Deployment plan)
         {
             if (Phase != RaidPhase.Deploy) return;
-            Plan = plan.Clone();
+            var p = new Deployment();
+            foreach (var c in plan.Crafts)
+            {
+                if (!p.TryPlaceCraft(Isle, c.Slot)) continue;
+                foreach (var k in c.Load) p.TryAddDino(p.Crafts.Count - 1, k, Roster);
+            }
+            Plan = p;
             SelectedCraft = Plan.Crafts.Count - 1;
         }
 
@@ -73,7 +100,7 @@ namespace DinoWorlds.Sim
         public bool Start()
         {
             if (!CanStart) return false;
-            Battle = new Battle(Isle, Plan);
+            Battle = new Battle(Isle, Plan, Roster);
             Phase = RaidPhase.Battle;
             Attempts++;
             return true;
@@ -100,41 +127,69 @@ namespace DinoWorlds.Sim
     /// <summary>Preset deployments, used by tests and the ?qa hooks.</summary>
     public static class Presets
     {
+        /// <summary>Make(slot, "AVV", slot, "DD", ...): V Velociraptor, A Ankylosaurus, D Dilophosaurus, T Tyrannosaurus.</summary>
         public static Deployment Make(params object[] slotsAndLoads)
         {
             var d = new Deployment();
             for (int i = 0; i + 1 < slotsAndLoads.Length; i += 2)
             {
                 var c = new Craft { Slot = (int)slotsAndLoads[i] };
-                foreach (char ch in (string)slotsAndLoads[i + 1]) c.Load.Add(ch == 'A' ? DinoKind.Ankylosaurus : DinoKind.Velociraptor);
+                foreach (char ch in (string)slotsAndLoads[i + 1]) { DinoKind k; if (Rules.TryKindFromLetter(ch, out k)) c.Load.Add(k); }
                 d.Crafts.Add(c);
             }
             return d;
         }
 
-        /// <summary>A sensible full deployment: tanks lead on the east beach, raptors follow.</summary>
-        public static Deployment Strong() { return Make(4, "AVV", 5, "AVV", 6, "AVV", 3, "AVV"); }
-
-        /// <summary>An under-strength raid from the west beach that runs out of dinos.</summary>
-        public static Deployment Weak() { return Make(0, "AVV", 1, "AVV", 2, "AVV"); }
-
-        /// <summary>A tiny raptor rush that is wiped out quickly.</summary>
-        public static Deployment Rush() { return Make(3, "VVV", 4, "VVV"); }
-
-        /// <summary>Two balanced craft: survives but cannot finish before the raid clock runs out.</summary>
-        public static Deployment Short() { return Make(4, "AVV", 5, "AVV"); }
-
-        public static Deployment ByName(string name)
+        public struct Entry
         {
-            switch (name)
-            {
-                case "strong": return Strong();
-                case "weak": return Weak();
-                case "rush": return Rush();
-                case "short": return Short();
-                default: return null;
-            }
+            public int Isle;
+            public string Name;
+            public Roster Roster;
+            public Deployment Plan;
+            public Outcome Expect;
         }
+
+        static Entry E(int isle, string name, Roster roster, Outcome expect, params object[] plan)
+        {
+            return new Entry { Isle = isle, Name = name, Roster = roster, Plan = Make(plan), Expect = expect };
+        }
+
+        /// <summary>Per-isle reference raids (tuned in the sim harness; tests pin their outcomes).</summary>
+        public static Entry[] All()
+        {
+            var shore1 = Roster.Starter();
+            var shore2 = Roster.ForHatchery(2, 1);
+            var ridge = Roster.ForHatchery(3, 2);
+            var caldera = Roster.ForHatchery(3, 3);
+            return new[]
+            {
+                // Driftwood Cove, starter flock: the west beach with tanks leading wins; spreading thin or landing south does not.
+                E(0, "strong", shore1, Outcome.Win, 0, "AVV", 1, "AVV", 2, "AVV"),
+                E(0, "weak", shore1, Outcome.LoseWipedOut, 0, "AV", 1, "AV", 2, "AV", 3, "AV"),
+                E(0, "rush", shore1, Outcome.LoseWipedOut, 0, "VVV", 1, "VVV"),
+                E(0, "short", shore1, Outcome.LoseTimeUp, 2, "AVV", 3, "AVV", 6, "VVVV"),
+                // Coral Shallows, Hatchery 2: Dilophosaurus spit clears the Peck Towers from range.
+                E(1, "strong", shore2, Outcome.Win, 0, "AD", 1, "AD", 2, "AD", 3, "VV"),
+                E(1, "weak", shore2, Outcome.LoseWipedOut, 0, "AD", 1, "AD", 4, "AVV", 6, "VV"),
+                E(1, "rush", shore2, Outcome.LoseWipedOut, 1, "DD"),
+                // Pinecrest Ridge, Hatchery 3, level 2 flock.
+                E(2, "strong", ridge, Outcome.Win, 0, "T", 1, "AVV", 2, "DD", 4, "VVVV"),
+                E(2, "weak", ridge, Outcome.LoseWipedOut, 0, "T", 8, "AVV", 9, "DD", 10, "VVVV"),
+                E(2, "rush", ridge, Outcome.LoseWipedOut, 0, "T"),
+                // Ember Caldera, Hatchery 3, level 3 flock: same craft, raptors on the east gap win; on the west they do not.
+                E(3, "strong", caldera, Outcome.Win, 0, "T", 1, "AVV", 4, "DD", 7, "VVVV"),
+                E(3, "weak", caldera, Outcome.LoseWipedOut, 0, "T", 1, "AVV", 2, "DD", 3, "VVVV"),
+                E(3, "rush", caldera, Outcome.LoseWipedOut, 0, "DD", 1, "DD"),
+            };
+        }
+
+        public static Entry? Find(int isle, string name)
+        {
+            foreach (var e in All()) if (e.Isle == isle && e.Name == name) return e;
+            return null;
+        }
+
+        public static Deployment ByName(string name) { var e = Find(0, name); return e.HasValue ? e.Value.Plan : null; }
     }
 
     /// <summary>
