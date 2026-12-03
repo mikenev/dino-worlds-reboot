@@ -49,6 +49,15 @@ namespace DinoWorlds.Tests
         }
 
         [Test]
+        public void ACancelledTouchIsNotATap()
+        {
+            var g = new TouchGestures();
+            g.Update(0f, F(10, 10), 1);
+            g.Cancel();
+            Assert.IsFalse(g.Update(0.1f, F(), 0).Tap);
+        }
+
+        [Test]
         public void ALongPressOrADragIsNotATap()
         {
             var g = new TouchGestures();

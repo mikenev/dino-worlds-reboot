@@ -473,7 +473,8 @@ namespace DinoWorlds.Game
             {
                 Wallet(new Rect(Screen.width - 14 * s - 300 * s - 12 * s - 130 * s, 12 * s, 300 * s, 46 * s));
                 var home = new Rect(Screen.width - 14 * s - 130 * s, 12 * s, 130 * s, 46 * s);
-                if (Button("raid.home", home, _btnInk, "HOME", T(20, Color.white, TextAnchor.MiddleCenter))) ReturnHome();
+                // HOME clears the raid session: stop drawing this screen at once (agy M2 review)
+                if (Button("raid.home", home, _btnInk, "HOME", T(20, Color.white, TextAnchor.MiddleCenter)) && ReturnHome()) return;
                 DrawTray(s);
                 DrawCraftTags(s);
             }
@@ -483,6 +484,7 @@ namespace DinoWorlds.Game
                 if (Session.Phase == RaidPhase.Result) DrawResult(s, b);
                 else if (Paused) DrawPause(s);
             }
+            if (Session == null || Game.Screen != GameScreen.Raid) return;   // result HOME just left the raid
             if (Session.Phase != RaidPhase.Result) CameraHelp(s);
         }
 
@@ -531,6 +533,9 @@ namespace DinoWorlds.Game
             var infoSt = B(14, Ink, TextAnchor.MiddleCenter);
             var infoR = new Rect(tray.x + 10 * s, tray.y - 34 * s, TextWidth(info, infoSt) + 28 * s, 28 * s);
             if (Repaint) { _pill.Draw(infoR, false, false, false, false); infoSt.Draw(infoR, TempContent(info), false, false, false, false); }
+            bool hasSel = sel >= 0 && sel < plan.Crafts.Count;
+            var pull = new Rect(infoR.xMax + 8 * s, infoR.y, 150 * s, infoR.height);
+            if (Button("raid.pull", pull, hasSel ? _btnInk : _btnGrey, "REMOVE CRAFT", T(13, Color.white, TextAnchor.MiddleCenter), hasSel) && hasSel) RemoveCraft();
             for (int k = 0; k < Rules.SpeciesCount; k++)
                 RaidCard(new Rect(tray.x + 14 * s + k * (cardW + 10 * s), tray.y + 12 * s, cardW, trayH - 24 * s), (DinoKind)k, s);
             var start = new Rect(tray.xMax - startW - 14 * s, tray.y + 16 * s, startW, trayH - 32 * s);

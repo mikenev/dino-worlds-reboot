@@ -25,15 +25,17 @@ namespace DinoWorlds.Game
         {
             // ---- touch first (QA M2: touch controls). Emulated mouse is off; mouse is also ignored briefly after touch.
             int n = 0;
-            bool liftedUnseen = false; float liftX = 0f, liftY = 0f;
+            bool liftedUnseen = false, canceled = false; float liftX = 0f, liftY = 0f;
             for (int i = 0; i < Input.touchCount && n < _fingers.Length; i++)
             {
                 var t = Input.GetTouch(i);
                 if (t.phase == TouchPhase.Ended && !_gestures.InSession && Input.touchCount == 1) { liftedUnseen = true; liftX = t.position.x; liftY = t.position.y; }
-                if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled) continue;
+                if (t.phase == TouchPhase.Canceled) { canceled = true; continue; }   // OS took the touch: never a tap
+                if (t.phase == TouchPhase.Ended) continue;
                 _fingers[n++] = new TouchGestures.Finger { Id = t.fingerId, X = t.position.x, Y = t.position.y };
             }
             if (Input.touchCount > 0) _mouseFilter.OnTouch(now);
+            if (canceled) _gestures.Cancel();
             bool wasSession = _gestures.InSession, wasDrag = _gestures.Dragging;
             _gestures.TapMaxMove = 14f * Mathf.Max(1f, Screen.dpi > 0 ? Screen.dpi / 160f : 1f);
             var g = _gestures.Update(now, _fingers, n, liftedUnseen, liftX, liftY);
@@ -45,7 +47,8 @@ namespace DinoWorlds.Game
             if (g.Active)
             {
                 _hoverGui = new Vector2(_fingers[0].X, Screen.height - _fingers[0].Y); _hoverValid = true;
-                if (_gestures.Dragging || n >= 2) { _rig.PanPixels(new Vector3(g.PanX, g.PanY, 0)); _touchMoved = true; }
+                if (g.PanX != 0f || g.PanY != 0f) _rig.PanPixels(new Vector3(g.PanX, g.PanY, 0));   // includes one-finger pan left over from a pinch
+                if (_gestures.Dragging || n >= 2) _touchMoved = true;
                 if (n >= 2 && Mathf.Abs(g.Pinch - 1f) > 0.0001f) _rig.ZoomBy(g.Pinch);
                 if (n >= 2) _touchPinched = true;
             }

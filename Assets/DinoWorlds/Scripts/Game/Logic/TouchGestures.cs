@@ -30,6 +30,9 @@ namespace DinoWorlds.Game
         public bool Dragging { get { return _dragging; } }
         public bool InSession { get { return _session; } }
 
+        /// <summary>The OS cancelled a touch (system gesture, call): end the session without a tap.</summary>
+        public void Cancel() { _session = _dragging = _multi = false; _count = 0; }
+
         public Result Update(float time, Finger[] fingers, int count) { return Update(time, fingers, count, false, 0f, 0f); }
 
         /// <param name="liftedUnseen">a finger went down and up inside one frame (slow frame or fast tap), lifted at (liftX, liftY)</param>

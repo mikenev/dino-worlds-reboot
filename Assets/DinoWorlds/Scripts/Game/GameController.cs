@@ -248,6 +248,7 @@ namespace DinoWorlds.Game
         {
             if (!Game.ReturnHome()) return false;
             Paused = false;
+            _resultFor = -1;   // the next raid's result text is rebuilt (Attempts restarts at 1)
             _gate.Hide();
             ClearBattleViews();
             SyncScreenObjects();

@@ -2,6 +2,7 @@
 // Usage: NODE_PATH=<dir with puppeteer-core> node Tools/qa/webgl_smoke.mjs [baseUrl] [shotDir]
 // Needs Chrome at /usr/bin/google-chrome (override with CHROME). Exits non-zero on any failure.
 import { createRequire } from 'module';
+import fs from 'fs';
 const puppeteer = createRequire(import.meta.url)('puppeteer-core');
 
 const BASE = process.argv[2] || 'http://localhost:8812/';
@@ -20,6 +21,7 @@ const STRONG0 = 'slot0:AVV slot1:AVV slot2:AVV';
 const ONLY = process.env.SMOKE_ONLY || ''; // e.g. SMOKE_ONLY=touch to rerun one section
 const run = (name) => !ONLY || ONLY.split(',').includes(name);
 
+fs.mkdirSync(SHOTS, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 let failed = 0;
@@ -218,6 +220,11 @@ if (run('touch')) {
   await sleep(1000);
   await buildPlan(ctx, 'tap', [[0, 'AVV'], [1, 'AVV'], [2, 'AVV']], n);
   await sleep(500);
+  // REMOVE CRAFT (touch has no Delete key): pull the selected craft 3, then place it again
+  await button(ctx, 'raid.pull', 'tap');
+  await sleep(500);
+  await buildPlan(ctx, 'tap', [[2, 'AVV']], n);
+  await sleep(500);
   await shot(ctx, 'touch-deploy');
   n = ctx.logs.length;
   await drag(ctx, [0.55, 0.45], [0.40, 0.30]);
@@ -245,6 +252,11 @@ if (run('touch')) {
   await button(ctx, 'result.retry', 'tap');
   check('touch: RETRY returns to deploy with the plan kept', !!(await waitLog(ctx, /^DW:PHASE Deploy/, 5000, n)));
   check('touch: retry re-centres camera', !!(await waitLog(ctx, /^DW:CAM reset/, 3000, n)));
+  await sleep(800);
+  n = ctx.logs.length;
+  await button(ctx, 'raid.home', 'tap');
+  check('touch: deploy HOME returns home', !!(await waitLog(ctx, /^DW:SCREEN Home/, 5000, n)));
+  await sleep(1500);
   if (process.env.SMOKE_DEBUG) console.log(ctx.logs.filter((l) => /^DW:(TAP|TOUCH|SCREEN|UI-END|REFUSED|CAM)/.test(l)).join('\n'));
   noErrors(ctx, 'touch');
   await ctx.page.close();
