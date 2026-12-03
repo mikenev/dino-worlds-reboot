@@ -1,13 +1,17 @@
-// M2 WebGL smoke test: desktop flow, touch flow and per-isle determinism against the pure sim's hashes.
-// Usage: NODE_PATH=<dir with puppeteer-core> node Tools/qa/webgl_smoke.mjs [baseUrl] [shotDir]
+// M3 WebGL smoke test: the shipped build ignores ?qa; on the QA build (DW_QA): desktop flow with deploy hints, a mid-battle
+// Rally that replays to the same hash, readable loss reasons, real-clock touch taps, a phone-sized layout, and per-isle
+// determinism against the pure sim's hashes.
+// Usage: NODE_PATH=<dir with puppeteer-core> node Tools/qa/webgl_smoke.mjs [qaBaseUrl] [shotDir]   (SHIP=<shipped build url>)
 // Needs Chrome at /usr/bin/google-chrome (override with CHROME). Exits non-zero on any failure.
 import { createRequire } from 'module';
 import fs from 'fs';
 const puppeteer = createRequire(import.meta.url)('puppeteer-core');
 
-const BASE = process.argv[2] || 'http://localhost:8812/';
+const BASE = process.argv[2] || 'http://localhost:8814/';
+const SHIP = process.env.SHIP || 'http://localhost:8813/';
 const SHOTS = process.argv[3] || '/workspace/dino-worlds-reboot-previews';
-const HOLD = 350; // ms each key/tap is held so Unity's frame loop always sees it
+const HOLD = 350;
+const TAP_HOLD = +(process.env.TAP_HOLD || 300); // M2 dropped presses >= 250 ms on slow frames; M3 taps use the browser clock // ms each key/tap is held so Unity's frame loop always sees it
 // Expected results from the engine-free sim (EditMode Presets tests use the same table).
 const EXPECT = [
   { isle: 0, preset: 'strong', outcome: 'Win', hash: '5ddb15e2838c28a6' },
@@ -38,9 +42,11 @@ const browser = await puppeteer.launch({
   defaultViewport: { width: 1280, height: 860 },
 });
 
-async function open(query, touch = false) {
+const PHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+async function open(query, touch = false, base = BASE, phone = null) {
   const page = await browser.newPage();
-  if (touch) await page.setViewport({ width: 1280, height: 860, hasTouch: true });
+  if (phone) { await page.setUserAgent(PHONE_UA); await page.setViewport({ width: phone.w, height: phone.h, deviceScaleFactor: phone.dpr, isMobile: true, hasTouch: true }); }
+  else if (touch) await page.setViewport({ width: 1280, height: 860, hasTouch: true });
   const ctx = { page, logs: [], errors: [], ui: new Map() };
   page.on('console', (m) => {
     const t = m.text().trim();
@@ -52,7 +58,7 @@ async function open(query, touch = false) {
   });
   page.on('pageerror', (e) => ctx.errors.push('pageerror: ' + e.message));
   page.on('requestfailed', (r) => ctx.errors.push('requestfailed: ' + r.url()));
-  await page.goto(BASE + query, { waitUntil: 'load', timeout: 120000 });
+  await page.goto(base + query, { waitUntil: 'load', timeout: 120000 });
   ctx.cdp = await page.target().createCDPSession();
   return ctx;
 }
@@ -69,7 +75,7 @@ async function canvas(ctx) {
 }
 async function shot(ctx, name) {
   const b = await canvas(ctx);
-  await ctx.page.screenshot({ path: `${SHOTS}/m2-${name}.png`, clip: { x: b.x, y: b.y, width: b.w, height: b.h } });
+  await ctx.page.screenshot({ path: `${SHOTS}/m3-${name}.png`, clip: { x: b.x, y: b.y, width: b.w, height: b.h } });
 }
 async function key(ctx, k) { await ctx.page.keyboard.down(k); await sleep(HOLD); await ctx.page.keyboard.up(k); await sleep(150); }
 async function point(ctx, fx, fy) { const b = await canvas(ctx); return { x: b.x + fx * b.w, y: b.y + fy * b.h }; }
@@ -84,7 +90,7 @@ async function touches(ctx, type, pts) {
 async function tap(ctx, fx, fy) {
   const p = await point(ctx, fx, fy);
   if (process.env.SMOKE_DEBUG) ctx.logs.push(`DW:TOUCH (smoke) tap at ${Math.round(p.x)},${Math.round(p.y)}`);
-  await touches(ctx, 'touchStart', [p]); await sleep(150); await touches(ctx, 'touchEnd', []); await sleep(800); // slow headless frames: keep taps in separate frames
+  await touches(ctx, 'touchStart', [p]); await sleep(TAP_HOLD); await touches(ctx, 'touchEnd', []); await sleep(800); // slow headless frames: keep taps in separate frames
 }
 async function drag(ctx, a, b, steps = 12) {
   const p0 = await point(ctx, a[0], a[1]), p1 = await point(ctx, b[0], b[1]);
@@ -127,14 +133,21 @@ async function buildPlan(ctx, how, plan, sinceIdx) {
   }
 }
 
-// ---------- 1. plain load ----------
+// ---------- 1. shipped build: plain load, and ?qa is ignored ----------
 if (run('plain')) {
-  const ctx = await open('');
+  const ctx = await open('', false, SHIP);
   await sleep(12000);
-  await shot(ctx, 'home-plain');
-  check('plain: no DW: QA logs without ?qa', !ctx.logs.some((l) => l.startsWith('DW:')));
-  noErrors(ctx, 'plain');
+  await shot(ctx, 'ship-home');
+  check('shipped: no DW: QA logs without ?qa', !ctx.logs.some((l) => l.startsWith('DW:')));
+  noErrors(ctx, 'shipped plain');
   await ctx.page.close();
+  const q = await open('?qa&isle=3&preset=strong&autostart&speed=8&grant=99999,999', false, SHIP);
+  await sleep(20000);
+  await shot(q, 'ship-qa-ignored');
+  const dw = q.logs.filter((l) => l.startsWith('DW:'));
+  check('shipped: ?qa hooks compiled out (no DW: logs, no jump, no grant)', dw.length === 0, dw.slice(0, 3).join(' | '));
+  noErrors(q, 'shipped ?qa');
+  await q.page.close();
 }
 
 // ---------- 2. desktop flow ----------
@@ -164,7 +177,7 @@ if (run('desktop')) {
   await shot(ctx, 'refused');
   await buildPlan(ctx, 'click', [[0, 'AVV'], [1, 'AVV'], [2, 'AVV']], n);
   await sleep(600);
-  await shot(ctx, 'deploy');
+  await shot(ctx, 'hints');
   n = ctx.logs.length;
   await key(ctx, 'Space');
   const battleLine = await waitLog(ctx, /^DW:PHASE Battle/, 5000, n);
@@ -181,7 +194,7 @@ if (run('desktop')) {
   await shot(ctx, 'battle');
   const res = await waitLog(ctx, /^DW:RESULT/, 180000, n);
   const secs = +field(res, 'seconds');
-  check('desktop: isle 0 strong plan wins in 2-3 min', field(res, 'outcome') === 'Win' && secs >= 120 && secs <= 180, res || 'no result');
+  check('desktop: isle 0 strong plan wins in 40-150 s', field(res, 'outcome') === 'Win' && secs >= 40 && secs <= 150, res || 'no result');
   check('desktop: first clear reward', field(res, 'first') === '1');
   check('desktop: hand-built plan matches preset and hash', (res || '').includes('plan=' + STRONG0) && field(res, 'hash') === EXPECT[0].hash, `hash=${field(res, 'hash')}`);
   n = ctx.logs.length;
@@ -262,14 +275,100 @@ if (run('touch')) {
   await sleep(800);
   n = ctx.logs.length;
   await button(ctx, 'raid.home', 'tap');
-  check('touch: deploy HOME returns home', !!(await waitLog(ctx, /^DW:SCREEN Home/, 5000, n)));
+  check('touch: deploy HOME asks first', !!(await waitLog(ctx, /^DW:LEAVE armed/, 4000, n)) && !ctx.logs.slice(n).some((l) => /^DW:SCREEN Home/.test(l)));
+  await sleep(300);
+  await button(ctx, 'raid.home', 'tap');
+  check('touch: second HOME tap returns home', !!(await waitLog(ctx, /^DW:SCREEN Home/, 5000, n)));
+  const taps = ctx.logs.filter((l) => /^DW:TAP /.test(l));
+  check(`touch: ${TAP_HOLD} ms presses count as taps on the browser clock`, taps.length >= 10 && taps.every((l) => /clock=real/.test(l)), `${taps.length} taps, e.g. ${taps[0] || '-'}`);
   await sleep(1500);
   if (process.env.SMOKE_DEBUG) console.log(ctx.logs.filter((l) => /^DW:(TAP|TOUCH|SCREEN|UI-END|REFUSED|CAM)/.test(l)).join('\n'));
   noErrors(ctx, 'touch');
   await ctx.page.close();
 }
 
-// ---------- 4. per-isle determinism ----------
+// ---------- 4. Rally Call mid-battle, then replay the logged input to the same hash ----------
+async function rallyOnHeart(ctx, how, from) {
+  await waitLog(ctx, /^DW:RALLY-READY/, 120000, from);
+  await waitLog(ctx, /^DW:HEART /, 5000, from);
+  const hl = ctx.logs.slice(from).find((l) => /^DW:HEART /.test(l)) || '';
+  const m = /^DW:HEART ([\d.]+) ([\d.]+)/.exec(hl);
+  for (let i = 0; m && i < 4; i++) {
+    const k = ctx.logs.length;
+    if (how === 'tap') await tap(ctx, +m[1], +m[2]); else await click(ctx, +m[1], +m[2]);
+    const r = await waitLog(ctx, /^DW:RALLY tick=/, 4000, k);
+    if (r) return r;
+  }
+  return null;
+}
+let rallyInputs = null, rallyHash = null;
+if (run('rally')) {
+  const ctx = await open('?qa&isle=0&preset=short&speed=2&scenery=3');
+  await waitLog(ctx, /^DW:QA jump/, 90000);
+  await waitLog(ctx, /^DW:SLOT 0/, 10000);
+  await sleep(1200);
+  let n = ctx.logs.length;
+  for (let tries = 0; tries < 4; tries++) { await key(ctx, 'Space'); if (await waitLog(ctx, /^DW:PHASE Battle/, 6000, n)) break; }
+  const r = await rallyOnHeart(ctx, 'click', n);
+  check('rally: a click on the Roost Heart rallies the flock', !!r && /kind=RoostHeart/.test(r), r || 'no DW:RALLY');
+  await sleep(700);
+  await shot(ctx, 'rally');
+  const res = await waitLog(ctx, /^DW:RESULT/, 240000, n);
+  rallyInputs = field(res, 'inputs'); rallyHash = field(res, 'hash');
+  check('rally: the result logs the tick-stamped input', !!rallyInputs && rallyInputs !== '-' && /^\d+:R:\d+,\d+/.test(rallyInputs), res || 'no result');
+  check('rally: the rally turns the Driftwood timeout preset into a win', field(res, 'outcome') === 'Win', field(res, 'outcome') || '');
+  noErrors(ctx, 'rally');
+  await ctx.page.close();
+  if (rallyInputs && rallyInputs !== '-') {
+    const rp = await open(`?qa&isle=0&preset=short&speed=6&scenery=4&replay=${encodeURIComponent(rallyInputs)}`);
+    await waitLog(rp, /^DW:QA jump/, 90000);
+    await waitLog(rp, /^DW:SLOT 0/, 10000);
+    await sleep(1200);
+    let k = rp.logs.length;
+    for (let tries = 0; tries < 4; tries++) { await key(rp, 'Space'); if (await waitLog(rp, /^DW:PHASE Battle/, 6000, k)) break; }
+    const rr = await waitLog(rp, /^DW:RESULT/, 240000, k);
+    check('rally: replaying the log gives the same hash', field(rr, 'hash') === rallyHash && field(rr, 'inputs') === rallyInputs, `live ${rallyHash} replay ${field(rr, 'hash')}`);
+    noErrors(rp, 'rally replay');
+    await rp.page.close();
+  }
+}
+
+// ---------- 5. phone: landscape phone viewport, bigger UI, tap to rally ----------
+if (run('phone')) {
+  const ctx = await open('?qa&speed=3', true, BASE, { w: 844, h: 390, dpr: 2 });
+  const home = await waitLog(ctx, /^DW:UI-END Home/, 120000);
+  const sc = +field(home, 'scale'), dpr = +field(home, 'dpr');
+  check('phone: phone layout at 844x390 css', field(home, 'phone') === '1' && sc / dpr >= 0.8, home || 'no UI');
+  await sleep(1500);
+  await shot(ctx, 'phone-home');
+  let n = ctx.logs.length;
+  await button(ctx, 'home.raid', 'tap');
+  check('phone: tap opens map', !!(await waitLog(ctx, /^DW:SCREEN Map/, 8000, n)));
+  await sleep(800);
+  await shot(ctx, 'phone-map');
+  n = ctx.logs.length;
+  await button(ctx, 'map.isle0', 'tap');
+  check('phone: tap opens isle 0', !!(await waitLog(ctx, /^DW:SCREEN Raid isle=0/, 8000, n)));
+  await sleep(1000);
+  await buildPlan(ctx, 'tap', [[0, 'AVV'], [1, 'AVV'], [2, 'AVV']], n);
+  await sleep(600);
+  await shot(ctx, 'phone-deploy');
+  n = ctx.logs.length;
+  await button(ctx, 'raid.start', 'tap');
+  check('phone: START tap begins battle', !!(await waitLog(ctx, /^DW:PHASE Battle/, 6000, n)));
+  const r = await rallyOnHeart(ctx, 'tap', n);
+  check('phone: a tap on the Roost Heart rallies', !!r, r || 'none');
+  await sleep(600);
+  await shot(ctx, 'phone-rally');
+  const res = await waitLog(ctx, /^DW:RESULT/, 240000, n);
+  check('phone: raid finishes', !!res, res || 'no result');
+  await sleep(1500);
+  await shot(ctx, 'phone-result');
+  noErrors(ctx, 'phone');
+  await ctx.page.close();
+}
+
+// ---------- 6. per-isle determinism ----------
 for (const e of run('isles') ? EXPECT : []) {
   const ctx = await open(`?qa&isle=${e.isle}&preset=${e.preset}&speed=6&scenery=${e.isle + 3}`);
   const j = await waitLog(ctx, /^DW:QA jump/, 90000);
@@ -289,7 +388,11 @@ for (const e of run('isles') ? EXPECT : []) {
   const okOutcome = e.outcome === 'Lose' ? outcome.startsWith('Lose') : outcome === e.outcome;
   const okHash = !e.hash || field(res, 'hash') === e.hash;
   check(`isle ${e.isle} ${e.preset}: ${e.outcome}${e.hash ? ' + hash' : ''}`, okOutcome && okHash, res || 'no result');
-  if (e.isle === 3 && e.preset === 'weak') { await sleep(1200); await shot(ctx, 'lose'); }
+  if (e.outcome !== 'Win') {
+    const why = /reason=(.*)$/.exec(res || '');
+    check(`isle ${e.isle} ${e.preset}: result explains the loss`, !!why && why[1] !== '-' && why[1].length > 12, why ? why[1] : 'none');
+    await sleep(1200); await shot(ctx, e.isle === 3 ? 'loss-reason' : 'loss-timeup');
+  }
   noErrors(ctx, `isle ${e.isle} ${e.preset}`);
   await ctx.page.close();
 }

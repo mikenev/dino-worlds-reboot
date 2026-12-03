@@ -314,7 +314,7 @@ namespace DinoWorlds.Game
                 var c = _btnRects[i].center;
                 Debug.Log("DW:UI " + _btnIds[i] + " " + (c.x / Screen.width).ToString("0.0000", CultureInfo.InvariantCulture) + " " + (c.y / Screen.height).ToString("0.0000", CultureInfo.InvariantCulture) + " " + (_btnOn[i] ? 1 : 0));
             }
-            Debug.Log("DW:UI-END " + Game.Screen + " " + _btnCount);
+            Debug.Log("DW:UI-END " + Game.Screen + " " + _btnCount + " scale=" + UiScale.ToString("0.00", CultureInfo.InvariantCulture) + " dpr=" + Dpr.ToString("0.##", CultureInfo.InvariantCulture) + " phone=" + (PhoneLayout ? 1 : 0) + " screen=" + Screen.width + "x" + Screen.height);
         }
 
         // ------------------------------------------------------------------ HOME
@@ -772,7 +772,12 @@ namespace DinoWorlds.Game
                 Panel(r, _btnGreen);
                 Label(r, _touchSeen ? "RALLY READY \u00b7 tap a target" : "RALLY READY \u00b7 click a target (E: Heart)", T(17, Color.white, TextAnchor.MiddleCenter));
                 GUI.color = o;
-                if (!_rallyHinted) { _rallyHinted = true; Toast("RALLY is ready: tap a defense or the Roost Heart and the whole flock charges it."); }
+                if (!_rallyHinted)
+                {
+                    _rallyHinted = true;
+                    Toast(_touchSeen ? "RALLY is ready: tap a defense or the Roost Heart and the whole flock charges it." : "RALLY is ready: click a defense or the Roost Heart (E = Heart) and the whole flock charges it.");
+                    if (QaMode) Debug.Log("DW:RALLY-READY tick=" + b.Tick);
+                }
             }
             else
             {

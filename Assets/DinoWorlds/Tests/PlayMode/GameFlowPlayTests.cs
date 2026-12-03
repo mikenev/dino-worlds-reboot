@@ -168,8 +168,10 @@ namespace DinoWorlds.Tests
             float t = 0;
             while (!gc.Session.Battle.RallyReady && t < 30f) { t += Time.unscaledDeltaTime; yield return null; }
             Assert.IsTrue(gc.RallyOnHeart());
-            yield return null; yield return null;
+            t = 0;
+            while (gc.Session.Battle.Inputs.Count == 0 && t < 5f) { t += Time.unscaledDeltaTime; yield return null; }   // applied on the next sim tick
             Assert.AreEqual(1, gc.Session.Battle.Inputs.Count, "the rally is stamped with its tick");
+            Assert.IsTrue(gc.Session.Battle.Rallying || gc.Session.Battle.Tick >= gc.Session.Battle.RallyUntil);
             Assert.IsFalse(gc.RallyOnHeart(), "cooling down");
             gc.SimSpeed = 40f;
             yield return RunToResult(gc, 60f);
