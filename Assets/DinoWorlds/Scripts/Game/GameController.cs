@@ -20,6 +20,7 @@ namespace DinoWorlds.Game
         public Texture2D RaptorCard, AnkyloCard;
         public Font TitleFont;                  // Luckiest Guy
         public Font BodyFont;                   // Baloo 2
+        public Mesh CubeMesh, SphereMesh, CylinderMesh;  // built-in primitives, serialized by BuildWeb
         [Header("Audio")]
         public AudioClip Music;                 // home_roost_loop.ogg
         public AudioClip CraftSplash, RaptorChirp, TowerPeck;
@@ -57,7 +58,7 @@ namespace DinoWorlds.Game
         void Awake()
         {
             if (BaseMaterial == null) BaseMaterial = new Material(Shader.Find("Standard")); // tests build the rig without the scene
-            Toy.Init(BaseMaterial);
+            Toy.Init(BaseMaterial, CubeMesh, SphereMesh, CylinderMesh);
             _cam = Camera.main;
             _rig = _cam.GetComponent<CameraRig>();
             if (_rig == null) _rig = _cam.gameObject.AddComponent<CameraRig>();
@@ -82,7 +83,7 @@ namespace DinoWorlds.Game
 
         void Start()
         {
-            if (_music.clip != null) _music.Play();
+            if (_music.clip != null) _music.Play(); // WebGL starts audio after the first click/key
             FrameIsle();
         }
 
@@ -291,7 +292,7 @@ namespace DinoWorlds.Game
 
         void Sfx(AudioClip clip, ref float last, float minGap, float vol)
         {
-            if (clip == null || _sfx == null) return;
+            if (clip == null || _sfx == null || clip.loadState != AudioDataLoadState.Loaded) return;
             float now = Time.unscaledTime;
             if (now - last < minGap) return;
             last = now;

@@ -11,6 +11,12 @@ namespace DinoWorlds.Tests
     public class GameFlowPlayTests
     {
         GameObject _cam, _root;
+        readonly System.Collections.Generic.List<string> _errors = new System.Collections.Generic.List<string>();
+
+        void OnLog(string msg, string stack, LogType type)
+        {
+            if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert) _errors.Add(type + ": " + msg);
+        }
 
         [SetUp]
         public void SetUp()
@@ -19,11 +25,14 @@ namespace DinoWorlds.Tests
             _cam.AddComponent<Camera>();
             _cam.AddComponent<CameraRig>();
             _root = new GameObject("Game");
+            _errors.Clear();
+            Application.logMessageReceived += OnLog;
         }
 
         [TearDown]
         public void TearDown()
         {
+            Application.logMessageReceived -= OnLog;
             Object.Destroy(_root);
             Object.Destroy(_cam);
         }
@@ -70,7 +79,8 @@ namespace DinoWorlds.Tests
             Assert.AreEqual(Outcome.LoseWipedOut, gc.Session.Battle.Outcome);
             gc.Retry();
             Assert.AreEqual(RaidPhase.Deploy, gc.Session.Phase);
-            LogAssert.NoUnexpectedReceived();
+            // the controller's DW: QA lines are plain logs; any error or exception fails the test
+            Assert.IsEmpty(_errors, string.Join("\n", _errors));
         }
     }
 }

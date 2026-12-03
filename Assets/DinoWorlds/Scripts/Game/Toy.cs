@@ -17,10 +17,10 @@ namespace DinoWorlds.Game
         public static readonly Color Water = new Color(0.47f, 0.80f, 0.80f);       // shallows
         public static readonly Color DeepWater = new Color(0.20f, 0.52f, 0.74f);
         public static readonly Color Foam = new Color(0.93f, 0.95f, 0.93f);
-        public static readonly Color Sand = new Color(0.94f, 0.83f, 0.62f);
+        public static readonly Color Sand = new Color(0.90f, 0.78f, 0.56f);
         public static readonly Color Grass = new Color(0.47f, 0.80f, 0.27f);
         public static readonly Color GrassAlt = new Color(0.43f, 0.76f, 0.25f);
-        public static readonly Color Rock = new Color(0.60f, 0.66f, 0.72f);
+        public static readonly Color Rock = new Color(0.52f, 0.58f, 0.65f);
         public static readonly Color Hedge = new Color(0.25f, 0.62f, 0.27f);
         public static readonly Color Spike = new Color(0.96f, 0.95f, 0.90f);
         public static readonly Color TowerStalk = new Color(0.62f, 0.40f, 0.26f);
@@ -52,7 +52,28 @@ namespace DinoWorlds.Game
         static Material _base;
         static readonly Dictionary<Color, Material> Cache = new Dictionary<Color, Material>();
 
-        public static void Init(Material baseMaterial) { _base = baseMaterial; Cache.Clear(); }
+        static Mesh _cube, _sphere, _cylinder;
+
+        /// <summary>
+        /// Primitive meshes are passed in (serialized from the scene) so parts are built without
+        /// GameObject.CreatePrimitive, which adds colliders; the physics module is stripped from the WebGL build.
+        /// </summary>
+        public static void Init(Material baseMaterial, Mesh cube = null, Mesh sphere = null, Mesh cylinder = null)
+        {
+            _base = baseMaterial; Cache.Clear();
+            _cube = cube; _sphere = sphere; _cylinder = cylinder;
+        }
+
+        static Mesh MeshFor(PrimitiveType t)
+        {
+            switch (t)
+            {
+                case PrimitiveType.Cube: return _cube;
+                case PrimitiveType.Sphere: return _sphere;
+                case PrimitiveType.Cylinder: return _cylinder;
+                default: return null;
+            }
+        }
 
         public static Material Mat(Color c)
         {
@@ -65,9 +86,21 @@ namespace DinoWorlds.Game
 
         public static GameObject Part(PrimitiveType type, Transform parent, Color c, Vector3 localPos, Vector3 scale, Vector3 euler = default(Vector3))
         {
-            var go = GameObject.CreatePrimitive(type);
-            var col = go.GetComponent<Collider>();
-            if (col != null) Object.Destroy(col);
+            GameObject go;
+            var mesh = MeshFor(type);
+            if (mesh != null)
+            {
+                go = new GameObject(type.ToString());
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                go.AddComponent<MeshRenderer>();
+            }
+            else
+            {
+                // editor/test fallback only (physics exists there)
+                go = GameObject.CreatePrimitive(type);
+                var col = go.GetComponent<Collider>();
+                if (col != null) Object.Destroy(col);
+            }
             go.transform.SetParent(parent, false);
             go.transform.localPosition = localPos;
             go.transform.localScale = scale;
@@ -92,6 +125,17 @@ namespace DinoWorlds.Game
         readonly List<Vector3> _n = new List<Vector3>();
         readonly List<int> _t = new List<int>();
 
+        Quaternion _rot = Quaternion.identity;
+        Vector3 _pivot;
+
+        /// <summary>Add a box rotated by rot around its own centre.</summary>
+        public void Add(Vector3 center, Vector3 size, Quaternion rot)
+        {
+            _rot = rot; _pivot = center;
+            Add(center, size);
+            _rot = Quaternion.identity;
+        }
+
         public void Add(Vector3 center, Vector3 size)
         {
             Vector3 h = size * 0.5f;
@@ -106,10 +150,13 @@ namespace DinoWorlds.Game
         {
             int i = _v.Count;
             Vector3 f = c + off;
-            _v.Add(f - u - v); _v.Add(f - u + v); _v.Add(f + u + v); _v.Add(f + u - v);
-            for (int k = 0; k < 4; k++) _n.Add(n);
+            _v.Add(R(f - u - v)); _v.Add(R(f - u + v)); _v.Add(R(f + u + v)); _v.Add(R(f + u - v));
+            var rn = _rot * n;
+            for (int k = 0; k < 4; k++) _n.Add(rn);
             _t.Add(i); _t.Add(i + 1); _t.Add(i + 2); _t.Add(i); _t.Add(i + 2); _t.Add(i + 3);
         }
+
+        Vector3 R(Vector3 p) { return _rot == Quaternion.identity ? p : _pivot + _rot * (p - _pivot); }
 
         public GameObject Build(string name, Transform parent, Color c)
         {

@@ -54,16 +54,16 @@ namespace DinoWorlds.EditorTools
             var sunGo = new GameObject("Sun");
             var sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.intensity = 1.15f;
+            sun.intensity = 0.95f;
             sun.color = new Color(1f, 0.96f, 0.88f);
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.55f;
-            sunGo.transform.rotation = Quaternion.Euler(52f, -35f, 0f);
+            sun.shadowStrength = 0.6f;
+            sunGo.transform.rotation = Quaternion.Euler(50f, -35f, 0f); // style frame: sun at 50 deg elevation
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.78f, 0.84f, 0.95f);
-            RenderSettings.ambientEquatorColor = new Color(0.62f, 0.66f, 0.70f);
-            RenderSettings.ambientGroundColor = new Color(0.42f, 0.40f, 0.36f);
+            RenderSettings.ambientSkyColor = new Color(0.56f, 0.62f, 0.72f);
+            RenderSettings.ambientEquatorColor = new Color(0.44f, 0.48f, 0.52f);
+            RenderSettings.ambientGroundColor = new Color(0.30f, 0.29f, 0.27f);
             RenderSettings.skybox = null;
             RenderSettings.fog = false;
 
@@ -71,6 +71,9 @@ namespace DinoWorlds.EditorTools
             var gc = root.AddComponent<GameController>();
             gc.BaseMaterial = mat;
             gc.Sun = sun;
+            gc.CubeMesh = Resources.GetBuiltinResource<Mesh>("Cube.fbx");
+            gc.SphereMesh = Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
+            gc.CylinderMesh = Resources.GetBuiltinResource<Mesh>("Cylinder.fbx");
             // Art Dev's Checkpoint 2 sample pack and Audio Dev's samples (approved for the reboot)
             gc.RaptorModel = AssetDatabase.LoadAssetAtPath<GameObject>(Art + "Models/DW_Velociraptor.fbx");
             gc.AnkyloModel = AssetDatabase.LoadAssetAtPath<GameObject>(Art + "Models/DW_Ankylosaurus.fbx");

@@ -23,7 +23,7 @@ namespace DinoWorlds.Game
             Root.SetParent(parent, false);
 
             var water = new BoxBatch(); var deep = new BoxBatch(); var foam = new BoxBatch();
-            var sand = new BoxBatch(); var grass = new BoxBatch(); var grassAlt = new BoxBatch(); var rock = new BoxBatch();
+            var sand = new BoxBatch(); var grass = new BoxBatch(); var grassAlt = new BoxBatch();
             // deep sea skirt well past the grid so the camera never sees the edge
             deep.Add(new Vector3(isle.Width * 0.5f, -0.45f, isle.Height * 0.5f), new Vector3(isle.Width + 80, 0.2f, isle.Height + 80));
             for (int y = 0; y < isle.Height; y++)
@@ -43,7 +43,9 @@ namespace DinoWorlds.Game
                         case TileKind.Sand: sand.Add(c + new Vector3(0, -0.1f, 0), new Vector3(1, 0.2f, 1)); break;
                         case TileKind.Rock:
                             grass.Add(c + new Vector3(0, -0.05f, 0), new Vector3(1, 0.3f, 1));
-                            rock.Add(c + new Vector3(0, 0.3f, 0), new Vector3(0.85f, 0.6f, 0.85f));
+                            // rounded boulders like the style frame (layout blockers, not cosmetic)
+                            Toy.Part(PrimitiveType.Sphere, Root, Toy.Rock, c + new Vector3(0, 0.22f, 0), new Vector3(0.95f, 0.6f, 0.9f), new Vector3(0, (x * 37 + y * 53) % 360, 0));
+                            Toy.Part(PrimitiveType.Sphere, Root, Toy.Stone, c + new Vector3(0.28f, 0.12f, -0.25f), new Vector3(0.36f, 0.26f, 0.34f));
                             break;
                         default:
                             ((x + y) % 2 == 0 ? grass : grassAlt).Add(c + new Vector3(0, -0.05f, 0), new Vector3(1, 0.3f, 1));
@@ -56,7 +58,6 @@ namespace DinoWorlds.Game
             sand.Build("Sand", Root, Toy.Sand);
             grass.Build("Grass", Root, Toy.Grass);
             grassAlt.Build("GrassAlt", Root, Toy.GrassAlt);
-            rock.Build("Rocks", Root, Toy.Rock);
 
             for (int i = 0; i < isle.ShoreSlots.Length; i++)
             {
@@ -65,9 +66,11 @@ namespace DinoWorlds.Game
                 var open = new GameObject("ShoreSlotOpen" + i).transform;
                 open.SetParent(Root, false);
                 open.localPosition = Toy.TileCenter(s.X, s.Y, 0.03f);
-                DashedRing(open, 0.42f, 12, 0.18f, 0.05f, Toy.Slot);
-                Toy.Part(PrimitiveType.Cube, open, Toy.Slot, new Vector3(0, 0.02f, 0), new Vector3(0.28f, 0.03f, 0.07f));
-                Toy.Part(PrimitiveType.Cube, open, Toy.Slot, new Vector3(0, 0.02f, 0), new Vector3(0.07f, 0.03f, 0.28f));
+                var dash = new BoxBatch();
+                DashedRing(dash, 0.42f, 12, 0.18f, 0.06f);
+                dash.Add(new Vector3(0, 0.02f, 0), new Vector3(0.3f, 0.03f, 0.08f));
+                dash.Add(new Vector3(0, 0.02f, 0), new Vector3(0.08f, 0.03f, 0.3f));
+                dash.Build("Ring", open, Toy.Slot);
                 _slotOpen.Add(open.gameObject);
                 var placed = Toy.Part(PrimitiveType.Cylinder, Root, Toy.SlotPlaced, Toy.TileCenter(s.X, s.Y, 0.04f), new Vector3(0.9f, 0.04f, 0.9f));
                 Toy.Part(PrimitiveType.Cylinder, placed.transform, Toy.BarBack, new Vector3(0, -0.4f, 0), new Vector3(1.1f, 0.5f, 1.1f));
@@ -82,7 +85,9 @@ namespace DinoWorlds.Game
                 var ring = new GameObject("RangeRing" + st.Id).transform;
                 ring.SetParent(Root, false);
                 ring.localPosition = new Vector3(st.X + 0.5f, 0.08f, st.Y + 0.5f);
-                DashedRing(ring, Rules.TowerRange / 1000f, 36, 0.5f, 0.07f, Toy.Range);
+                var dash = new BoxBatch();
+                DashedRing(dash, Rules.TowerRange / 1000f, 36, 0.5f, 0.11f);
+                dash.Build("Dashes", ring, Toy.Range);
                 _rangeRings.Add(ring.gameObject);
             }
         }
@@ -95,13 +100,13 @@ namespace DinoWorlds.Game
             return false;
         }
 
-        static void DashedRing(Transform parent, float radius, int dashes, float dashLen, float width, Color c)
+        static void DashedRing(BoxBatch batch, float radius, int dashes, float dashLen, float width)
         {
             for (int k = 0; k < dashes; k++)
             {
                 float a = k * Mathf.PI * 2 / dashes;
                 var p = new Vector3(Mathf.Cos(a) * radius, 0, Mathf.Sin(a) * radius);
-                Toy.Part(PrimitiveType.Cube, parent, c, p, new Vector3(width, 0.03f, dashLen), new Vector3(0, -a * Mathf.Rad2Deg, 0));
+                batch.Add(p, new Vector3(width, 0.03f, dashLen), Quaternion.Euler(0, -a * Mathf.Rad2Deg, 0));
             }
         }
 
@@ -231,6 +236,7 @@ namespace DinoWorlds.Game
                 float w = Kind == StructureKind.RoostHeart ? 1.8f : 0.9f;
                 _bar = Toy.Part(PrimitiveType.Cube, Go.transform, Toy.BarBack, new Vector3(0, h, 0), new Vector3(w, 0.12f, 0.14f), new Vector3(-38, 0, 0)).transform;
                 _barFill = Toy.Part(PrimitiveType.Cube, _bar, Toy.BarEnemy, new Vector3(0, 0, -0.6f), new Vector3(1f, 1.2f, 0.2f)).transform;
+                _bar.gameObject.SetActive(false); // shown once damaged
             }
         }
 
@@ -283,7 +289,7 @@ namespace DinoWorlds.Game
     public sealed class DinoView
     {
         // Art Dev's meshes are metre scale (raptor 2.39 m long, ankylosaur 3.13 m); shrink them to fit the 1 m tile grid.
-        public const float RaptorScale = 0.5f, AnkyloScale = 0.42f;
+        public const float RaptorScale = 0.75f, AnkyloScale = 0.6f;
 
         public readonly GameObject Go;
         readonly Transform _body, _bar, _barFill;
@@ -310,13 +316,14 @@ namespace DinoWorlds.Game
                 var m = Object.Instantiate(model, _body, false);
                 m.name = "Mesh";
                 m.transform.localPosition = Vector3.zero;
-                m.transform.localRotation = Quaternion.identity;
-                m.transform.localScale = Vector3.one * (_raptor ? RaptorScale : AnkyloScale);
+                // keep the model root's own rotation/scale (FBX axis conversion lives there), only shrink it
+                m.transform.localRotation = model.transform.localRotation;
+                m.transform.localScale = model.transform.localScale * (_raptor ? RaptorScale : AnkyloScale);
                 foreach (var c in m.GetComponentsInChildren<Collider>()) Object.Destroy(c);
             }
             else if (_raptor) BuildFallbackRaptor();
             else BuildFallbackAnkylo();
-            float barY = _raptor ? 0.95f : 0.8f, barW = _raptor ? 0.55f : 0.7f;
+            float barY = _raptor ? 1.05f : 0.85f, barW = _raptor ? 0.6f : 0.75f;
             _bar = Toy.Part(PrimitiveType.Cube, Go.transform, Toy.BarBack, new Vector3(0, barY, 0), new Vector3(barW, 0.07f, 0.08f), new Vector3(-38, 0, 0)).transform;
             _barFill = Toy.Part(PrimitiveType.Cube, _bar, Toy.BarGood, new Vector3(0, 0, -0.6f), new Vector3(1f, 1.2f, 0.2f)).transform;
             _barFillRenderer = _barFill.GetComponent<MeshRenderer>();

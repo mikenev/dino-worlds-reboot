@@ -5,6 +5,8 @@ namespace DinoWorlds.EditorTools
     /// <summary>Import settings for the reboot sample pack: static meshes, crisp UI card art.</summary>
     public sealed class SamplePackImport : AssetPostprocessor
     {
+        public override uint GetVersion() => 2;
+
         void OnPreprocessModel()
         {
             if (!assetPath.StartsWith("Assets/DinoWorlds/Art/Models/")) return;
@@ -17,6 +19,7 @@ namespace DinoWorlds.EditorTools
             m.isReadable = false;
             m.globalScale = 1f;
             m.useFileScale = true;
+            m.bakeAxisConversion = true;   // Y-up mesh with an identity root, so instances stand upright
             m.materialImportMode = ModelImporterMaterialImportMode.ImportViaMaterialDescription;
         }
 
