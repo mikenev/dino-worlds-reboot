@@ -24,7 +24,7 @@ namespace DinoWorlds.Game
 
 #if UNITY_WEBGL && !UNITY_EDITOR
         [DllImport("__Internal")] static extern int DW_TouchInit();
-        [DllImport("__Internal")] static extern int DW_TouchRead(float[] buf, int maxEvents);
+        [DllImport("__Internal")] static extern int DW_TouchRead([Out] float[] buf, int maxEvents);
         [DllImport("__Internal")] static extern float DW_DevicePixelRatio();
         [DllImport("__Internal")] static extern int DW_IsTouchDevice();
         static bool RealTimeTouch { get { return true; } }
@@ -52,6 +52,7 @@ namespace DinoWorlds.Game
                 for (int i = 0; i < n; i++)
                 {
                     int o = i * 5;
+                    if (QaMode) Debug.Log("DW:RT " + (int)_rtBuf[o] + " id=" + (int)_rtBuf[o + 1] + " ms=" + Mathf.RoundToInt(_rtBuf[o + 2]) + " at=" + Mathf.RoundToInt(_rtBuf[o + 3]) + "," + Mathf.RoundToInt(_rtBuf[o + 4]) + " down=" + _rtTaps.FingersDown);
                     RealTimeTaps.Tap tap;
                     if (!_rtTaps.Feed((int)_rtBuf[o], (int)_rtBuf[o + 1], _rtBuf[o + 2], _rtBuf[o + 3], _rtBuf[o + 4], out tap)) continue;
                     if (QaMode) Debug.Log("DW:TAP " + Mathf.RoundToInt(tap.X) + " " + Mathf.RoundToInt(Screen.height - tap.Y) + " ms=" + Mathf.RoundToInt(tap.Ms) + " clock=real");

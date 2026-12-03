@@ -1,4 +1,4 @@
-// M3 goal 6: record touches on the browser's real clock (performance.now) so taps don't depend on Unity's frame times.
+// M3 goal 6: record touches on the browser's real clock (Event.timeStamp, the performance.now timeline) so taps don't depend on Unity's frame times.
 // Passive listeners only: Unity's own touch input is untouched. C# drains the queue with DW_TouchRead (5 floats per event:
 // type 0 start / 1 move / 2 end / 3 cancel, id, ms since init, x, y in canvas pixels with y up like Unity's screen space).
 mergeInto(LibraryManager.library, {
@@ -12,7 +12,9 @@ mergeInto(LibraryManager.library, {
     function push(type, e) {
       var r = canvas.getBoundingClientRect();
       var sx = canvas.width / Math.max(1, r.width), sy = canvas.height / Math.max(1, r.height);
-      var now = performance.now() - t0;
+      // the event's own input timestamp (same clock as performance.now): a busy main thread delays dispatch, not this
+      var stamp = (e.timeStamp && e.timeStamp > 0) ? e.timeStamp : performance.now();
+      var now = stamp - t0;
       for (var i = 0; i < e.changedTouches.length; i++) {
         var t = e.changedTouches[i];
         q.push(type, t.identifier % 1000000, now, (t.clientX - r.left) * sx, (r.bottom - t.clientY) * sy);

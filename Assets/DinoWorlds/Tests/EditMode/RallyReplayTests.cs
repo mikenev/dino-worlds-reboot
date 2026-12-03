@@ -113,5 +113,17 @@ namespace DinoWorlds.Tests
             Assert.AreEqual(Outcome.Win, b.Outcome, "rallying the heart breaks the stalemate");
             Assert.Less(b.Tick, plain.Tick);
         }
+
+        [TestCase(0, "short", "63:R:19975,13970", "3e0c4d78a64378a5", Outcome.Win)]    // desktop click, WebGL smoke 2026-12-03
+        [TestCase(0, "strong", "91:R:20001,14000", "efadf289a448125b", Outcome.Win)]  // phone tap, WebGL smoke 2026-12-03
+        public void RalliesRecordedInTheBrowserReplayToTheBrowsersHash(int isle, string preset, string log, string hash, Outcome outcome)
+        {
+            var e = Presets.Find(isle, preset).Value;
+            var b = new Battle(IsleLayout.ById(isle), e.Plan, e.Roster, InputLog.Parse(log));
+            b.RunToEnd();
+            Assert.AreEqual(outcome, b.Outcome);
+            Assert.AreEqual(hash, b.StateHash().ToString("x16"));
+            Assert.AreEqual(log, InputLog.Format(b.Inputs));
+        }
     }
 }

@@ -84,13 +84,18 @@ async function click(ctx, fx, fy) {
   await ctx.page.mouse.move(p.x, p.y); await sleep(80);
   await ctx.page.mouse.down(); await sleep(HOLD); await ctx.page.mouse.up(); await sleep(250);
 }
-async function touches(ctx, type, pts) {
-  await ctx.cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((p, i) => ({ x: p.x, y: p.y, id: i, radiusX: 4, radiusY: 4, force: 1 })) });
+// Each event carries its input timestamp, like real hardware: CDP only resolves after the (slow, headless) renderer has
+// handled the previous event, so without it a 300 ms press would reach the page as ~1 s.
+let touchClock = 0;
+async function touches(ctx, type, pts, dtMs = 0) {
+  const now = Date.now() / 1000;
+  touchClock = type === 'touchStart' || dtMs === 0 ? Math.max(now, touchClock + 0.001) : touchClock + dtMs / 1000;
+  await ctx.cdp.send('Input.dispatchTouchEvent', { type, timestamp: touchClock, touchPoints: pts.map((p, i) => ({ x: p.x, y: p.y, id: i, radiusX: 4, radiusY: 4, force: 1 })) });
 }
 async function tap(ctx, fx, fy) {
   const p = await point(ctx, fx, fy);
   if (process.env.SMOKE_DEBUG) ctx.logs.push(`DW:TOUCH (smoke) tap at ${Math.round(p.x)},${Math.round(p.y)}`);
-  await touches(ctx, 'touchStart', [p]); await sleep(TAP_HOLD); await touches(ctx, 'touchEnd', []); await sleep(800); // slow headless frames: keep taps in separate frames
+  await touches(ctx, 'touchStart', [p]); await sleep(TAP_HOLD); await touches(ctx, 'touchEnd', [], TAP_HOLD); await sleep(800); // slow headless frames: keep taps in separate frames
 }
 async function drag(ctx, a, b, steps = 12) {
   const p0 = await point(ctx, a[0], a[1]), p1 = await point(ctx, b[0], b[1]);

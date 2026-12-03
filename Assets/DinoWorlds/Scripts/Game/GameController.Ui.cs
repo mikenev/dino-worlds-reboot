@@ -262,6 +262,14 @@ namespace DinoWorlds.Game
         void Plate(string title, string sub)
         {
             float s = UiScale;
+            if (Compact)
+            {
+                // short screens: one line, so the isle's shore rings have room
+                var small = new Rect(14 * s, 10 * s, 300 * s, 42 * s);
+                Panel(small, _panel);
+                Label(new Rect(small.x + 14 * s, small.y, small.width, small.height), title, T(20, Gold));
+                return;
+            }
             var plate = new Rect(14 * s, 12 * s, 380 * s, 70 * s);
             Panel(plate, _panel);
             Label(new Rect(plate.x + 16 * s, plate.y + 4 * s, plate.width, 36 * s), title, T(24, Gold));
@@ -274,7 +282,7 @@ namespace DinoWorlds.Game
             float s = UiScale;
             var st = B(16, Ink, TextAnchor.MiddleCenter);
             float w = Mathf.Min(Screen.width - 40 * s, TextWidth(_toast, st) + 40 * s);
-            var r = new Rect(Screen.width * 0.5f - w * 0.5f, 92 * s, w, 40 * s);
+            var r = new Rect(Screen.width * 0.5f - w * 0.5f, (Compact ? 58 : 92) * s, w, 40 * s);
             var o = GUI.color; GUI.color = new Color(1, 1, 1, Mathf.Clamp01(_toastT * 2f));
             if (Repaint) { _pill.Draw(r, false, false, false, false); st.Draw(r, TempContent(_toast), false, false, false, false); }
             GUI.color = o;
@@ -466,10 +474,11 @@ namespace DinoWorlds.Game
             float s = UiScale;
             if (Repaint) { var o = GUI.color; GUI.color = Dim; _dimStyle.Draw(new Rect(0, 0, Screen.width, Screen.height), false, false, false, false); GUI.color = o; }
             Block(new Rect(0, 0, Screen.width, Screen.height));
-            Label(new Rect(0, 90 * s, Screen.width, 50 * s), "CHOOSE AN ISLE TO RAID", T(36, Gold, TextAnchor.MiddleCenter));
+            bool compact = Compact;
+            Label(new Rect(0, (compact ? 10 : 90) * s, Screen.width, 50 * s), "CHOOSE AN ISLE TO RAID", T(compact ? 30 : 36, Gold, TextAnchor.MiddleCenter));
             float cw = Mathf.Min(270 * s, (Screen.width - 60 * s) / 4f - 12 * s), ch = 330 * s;
             float total = 4 * cw + 3 * 14 * s;
-            float x0 = Screen.width * 0.5f - total * 0.5f, y0 = Screen.height * 0.5f - ch * 0.5f + 20 * s;
+            float x0 = Screen.width * 0.5f - total * 0.5f, y0 = Mathf.Max((compact ? 66 : 150) * s, Screen.height * 0.5f - ch * 0.5f + 20 * s);
             var roost = Game.Roost;
             for (int i = 0; i < IsleLayout.IsleCount; i++)
             {
@@ -534,9 +543,9 @@ namespace DinoWorlds.Game
         /// <summary>Re-centre button (touch has no C key) and the camera controls hint.</summary>
         void CameraHelp(float s)
         {
-            var r = new Rect(14 * s, 92 * s, 120 * s, 40 * s);
+            var r = Compact ? new Rect(14 * s + 300 * s + 10 * s, 10 * s, 120 * s, 42 * s) : new Rect(14 * s, 92 * s, 120 * s, 40 * s);
             if (Button("cam.reset", r, _btnInk, "RE-CENTRE", T(14, Color.white, TextAnchor.MiddleCenter))) ResetCamera();
-            Label(new Rect(14 * s, r.yMax + 4 * s, 420 * s, 20 * s), "Drag / WASD pan \u00b7 pinch / wheel zoom \u00b7 C re-centre", B(12, new Color(1, 1, 1, 0.8f)));
+            if (!Compact) Label(new Rect(14 * s, r.yMax + 4 * s, 420 * s, 20 * s), "Drag / WASD pan \u00b7 pinch / wheel zoom \u00b7 C re-centre", B(12, new Color(1, 1, 1, 0.8f)));
         }
 
         void DrawCraftTags(float s)
@@ -641,7 +650,7 @@ namespace DinoWorlds.Game
             float cardW = 128 * s, startW = 200 * s;
             float total = 4 * (cardW + 10 * s) + startW + 40 * s;
             float x = Mathf.Max(8 * s, Screen.width * 0.5f - total * 0.5f);
-            var tray = new Rect(x, Screen.height - trayH - 30 * s, total, trayH);
+            var tray = new Rect(x, Screen.height - trayH - (Compact ? 8 : 30) * s, total, trayH);
             Panel(tray, _panel);
             var plan = Session.Plan;
             int sel = Session.SelectedCraft;
@@ -697,7 +706,7 @@ namespace DinoWorlds.Game
             if (Button(SubIds[k], new Rect(r.x + 6 * s, r.yMax - 32 * s, 34 * s, 26 * s), _btnInk, "-", plus)) RemoveKind(kind);
             if (Button(AddIds[k], new Rect(r.xMax - 40 * s, r.yMax - 32 * s, 34 * s, 26 * s), _btnInk, "+", plus)) AddDino(kind);
             if (_hoverValid && r.Contains(_hoverGui)) _focusKind = kind;
-            if (_focusKind == kind)
+            if (_focusKind == kind && !Compact)   // short screens: the tip would cover the shore rings
             {
                 string blurb = TipText(kind);
                 var st = B(14, Ink, TextAnchor.MiddleCenter);

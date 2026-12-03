@@ -312,14 +312,26 @@ namespace DinoWorlds.Game
                 _rig.Bounds = Framing.Land(isle, 1.5f);
                 var focus = new Vector3(isle.Width * 0.5f, 0, isle.Height * 0.5f + 0.6f);
                 _rig.ResetView(focus, 38f);
-                float trayTop = Screen.height - (TrayHeight + 64f) * UiScale;
-                for (int guard = 0; guard < 60; guard++)
+                // every shore ring (and its badge) must sit between the title plate and the tray: nudge, then zoom out if needed
+                float u = UiScale;
+                float trayTop = Screen.height - (TrayHeight + (Compact ? 48f : 64f)) * u;
+                float top = (Compact ? 56f : 82f) * u + 50f * u;
+                for (int guard = 0; guard < 120; guard++)
                 {
-                    float lowest = 0;
-                    for (int i = 0; i < isle.ShoreSlots.Length; i++) lowest = Mathf.Max(lowest, SlotScreenPoint(i).y);
-                    if (lowest <= trayTop) break;
-                    focus.z -= 0.25f;
-                    _rig.ResetView(focus, _rig.Distance);
+                    float lowest = 0, highest = float.MaxValue, left = float.MaxValue, right = 0;
+                    for (int i = 0; i < isle.ShoreSlots.Length; i++)
+                    {
+                        var sp = SlotScreenPoint(i);
+                        lowest = Mathf.Max(lowest, sp.y); highest = Mathf.Min(highest, sp.y);
+                        left = Mathf.Min(left, sp.x); right = Mathf.Max(right, sp.x);
+                    }
+                    bool low = lowest > trayTop, high = Compact && highest < top, side = Compact && (left < 24f * u || right > Screen.width - 24f * u);   // desktop framing unchanged from M2
+                    if (!low && !high && !side) break;
+                    float dist = _rig.Distance;
+                    if ((low && high) || side) { if (dist >= Framing.MaxDistance - 0.01f) break; dist += 1f; }
+                    else if (low) focus.z -= 0.25f;
+                    else focus.z += 0.25f;
+                    _rig.ResetView(focus, dist);
                 }
                 if (QaMode) QaLogSlots();
             }
