@@ -111,7 +111,7 @@ so levels show as a small height bump.
 (`raptor_chirp`, `ankylosaurus_call`, `dilophosaurus_call`, `tyrannosaurus_call`); `peck_tower_shot` fire + `tower_peck` hit;
 `fan_spitter_shot`, `boulder_nest_shot` / `boulder_nest_impact`, `spike_hedge_crunch`; `roost_crack` when the Heart breaks; amber and bone pickups on loot;
 win/lose stingers; `craft_splash` on placing/landing. Every SFX is throttled per clip.
-M3 mix (`Tools/qa/audio_levels.py`): this compares each clip's loudest 100 ms at its in-game volume with the battle loop's RMS.
+M3 mix (`python3 Tools/qa/audio_levels.py`, defaults to the shipped volumes; needs ffmpeg + numpy): this compares each clip's loudest 100 ms at its in-game volume with the battle loop's RMS.
 Peck hits went from -8.2 to +3.8 dB against the bed, tower shots from -2.7 to +6.5 dB, and hedge crunch from -4.2 to +6.3 dB.
 
 ## Building and testing
