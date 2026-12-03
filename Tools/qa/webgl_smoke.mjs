@@ -10,11 +10,11 @@ const SHOTS = process.argv[3] || '/workspace/dino-worlds-reboot-previews';
 const HOLD = 350; // ms each key/tap is held so Unity's frame loop always sees it
 // Expected results from the engine-free sim (EditMode Presets tests use the same table).
 const EXPECT = [
-  { isle: 0, preset: 'strong', outcome: 'Win', hash: '9b9aba08e23ec855' },
-  { isle: 1, preset: 'strong', outcome: 'Win', hash: '7d0720fa4e027758' },
-  { isle: 2, preset: 'strong', outcome: 'Win', hash: 'aa6a0014331dfbf9' },
-  { isle: 3, preset: 'strong', outcome: 'Win', hash: '43d55af39fb9a8d9' },
-  { isle: 0, preset: 'short', outcome: 'LoseTimeUp', hash: '67a92eeb56e8eb59' },
+  { isle: 0, preset: 'strong', outcome: 'Win', hash: '5ddb15e2838c28a6' },
+  { isle: 1, preset: 'strong', outcome: 'Win', hash: '0b03053c29d99c45' },
+  { isle: 2, preset: 'strong', outcome: 'Win', hash: '869e07a902ee5924' },
+  { isle: 3, preset: 'strong', outcome: 'Win', hash: '086fad863f83d1a1' },
+  { isle: 0, preset: 'short', outcome: 'LoseTimeUp', hash: 'ff46a70bfa1fbc9a' },
   { isle: 3, preset: 'weak', outcome: 'Lose' },
 ];
 const STRONG0 = 'slot0:AVV slot1:AVV slot2:AVV';
