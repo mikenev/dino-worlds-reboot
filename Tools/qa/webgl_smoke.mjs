@@ -278,7 +278,10 @@ for (const e of run('isles') ? EXPECT : []) {
   await sleep(1500);
   if (e.preset === 'strong') await shot(ctx, `isle${e.isle}-deploy`);
   let n = ctx.logs.length;
-  await key(ctx, 'Space');
+  for (let tries = 0; tries < 4; tries++) { // a held key can still be missed by a very slow swiftshader frame
+    await key(ctx, 'Space');
+    if (await waitLog(ctx, /^DW:PHASE Battle/, 6000, n)) break;
+  }
   await waitLog(ctx, /^DW:TICK t=(4|5)\d/, 120000, n);
   if (e.preset === 'strong') await shot(ctx, `isle${e.isle}-battle`);
   const res = await waitLog(ctx, /^DW:RESULT/, 240000, n);
