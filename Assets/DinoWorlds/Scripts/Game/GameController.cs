@@ -216,7 +216,7 @@ namespace DinoWorlds.Game
             RebuildBattleViews();
             SyncScreenObjects();
             ResetCamera();
-            Toast(Session.Plan.Crafts.Count > 0 ? "Your last plan here is loaded. Tweak it or press START." : "Tap a glowing shore ring to beach a landing craft.");
+            Toast(Session.Plan.Crafts.Count > 0 ? "Your last plan here is loaded. Tweak it or press START." : "Beach a craft on a shore ring. Green rings: most dinos survive the landing.");
             return true;
         }
 

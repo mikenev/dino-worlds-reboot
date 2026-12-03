@@ -15,8 +15,8 @@ Engine: **Unity 6000.3.26f1**, WebGL target, built-in render pipeline, legacy In
   of a craft's dinos are still up 20 s after landing, over random full-flock plans (`Balance.LandingSurvival`); red means
   under 70%. A test re-measures the grades so they can't drift from the layouts. Rings are numbered 1..N in order along
   the beaches (west beach north to south, then south beach west to east), and craft pills show the same shore number.
-  Every defense shows a tag with its range in tiles, and its dashed range ring. A legend lists each defense type with
-  what it does and its range.
+  Every defense shows a tag with its range in tiles and its threat (e.g. "PECK 4.5 · 1 at a time"), plus its dashed
+  range ring. A legend pill above the tray explains the ring colours and never blocks a tap on a ring.
 - **Readable losses.** The result screen says why you lost (`Sim/Insight.cs`): "Your craft at shore 3 landed into a Peck
   Tower and a Boulder Nest.", "Ran out of time: the Roost Heart still had 46% left.", or "Boulder Nests knocked out 6 of
   your 10 dinos.". It always adds one tip, and it shows the elapsed raid time.

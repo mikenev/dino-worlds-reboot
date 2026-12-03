@@ -575,8 +575,6 @@ namespace DinoWorlds.Game
 
         static readonly string[] GradeText = { "GOOD", "FAIR", "RISKY" };
         readonly Dictionary<int, string> _defLabels = new Dictionary<int, string>();
-        int _hintsFor = -1;
-        string[] _legendLines;
 
         static string ShortThreat(StructureKind k)
         {
@@ -584,9 +582,9 @@ namespace DinoWorlds.Game
             string r = (d.Range / 1000f).ToString("0.#", CultureInfo.InvariantCulture);
             switch (k)
             {
-                case StructureKind.PeckTower: return "PECK \u00b7 " + r;
-                case StructureKind.FanSpitter: return "FAN \u00b7 " + r;
-                case StructureKind.BoulderNest: return "BOULDER \u00b7 " + (d.MinRange / 1000f).ToString("0.#", CultureInfo.InvariantCulture) + "-" + r;
+                case StructureKind.PeckTower: return "PECK " + r + " \u00b7 1 at a time";
+                case StructureKind.FanSpitter: return "FAN " + r + " \u00b7 splash";
+                case StructureKind.BoulderNest: return "BOULDER " + (d.MinRange / 1000f).ToString("0.#", CultureInfo.InvariantCulture) + "-" + r + " \u00b7 big hits";
                 default: return "";
             }
         }
@@ -595,17 +593,6 @@ namespace DinoWorlds.Game
         {
             var isle = Session.Isle;
             var grades = Insight.AllSlots(isle);
-            if (_hintsFor != Game.IsleId)
-            {
-                _hintsFor = Game.IsleId;
-                int peck = 0, fan = 0, boulder = 0;
-                foreach (var d in isle.Structures) { if (d.Kind == StructureKind.PeckTower) peck++; else if (d.Kind == StructureKind.FanSpitter) fan++; else if (d.Kind == StructureKind.BoulderNest) boulder++; }
-                var lines = new List<string>();
-                if (peck > 0) lines.Add(peck + "x " + Insight.ThreatLine(StructureKind.PeckTower));
-                if (fan > 0) lines.Add(fan + "x " + Insight.ThreatLine(StructureKind.FanSpitter));
-                if (boulder > 0) lines.Add(boulder + "x " + Insight.ThreatLine(StructureKind.BoulderNest));
-                _legendLines = lines.ToArray();
-            }
             // shore badges: number + measured grade colour on every open ring
             for (int i = 0; i < grades.Length; i++)
             {
@@ -626,22 +613,6 @@ namespace DinoWorlds.Game
                 var r = new Rect(p.x - w * 0.5f, p.y - 11 * s, w, 22 * s);
                 if (Repaint) { Tinted(r, _chip, d.Kind == StructureKind.FanSpitter ? Toy.RangeFan * 0.8f : d.Kind == StructureKind.BoulderNest ? Toy.RangeBoulder * 0.8f : Toy.Coral); st.Draw(r, TempContent(t), false, false, false, false); }
             }
-            // legend: what the colours mean and what each defense does
-            if (Compact) return;
-            float lw = 330 * s, lh = (46 + 18 * _legendLines.Length) * s;
-            var lr = new Rect(14 * s, 162 * s, lw, lh);
-            Panel(lr, _panel);
-            float x = lr.x + 12 * s, y = lr.y + 6 * s;
-            Label(new Rect(x, y, lw, 18 * s), "LANDINGS", T(13, Gold));
-            float gx = x + 86 * s;
-            for (int g = 0; g < 3; g++)
-            {
-                Tinted(new Rect(gx, y + 3 * s, 12 * s, 12 * s), _chip, Toy.LandingColor((Insight.Landing)g));
-                Label(new Rect(gx + 16 * s, y, 60 * s, 18 * s), GradeText[g], B(12, Color.white));
-                gx += 70 * s;
-            }
-            Label(new Rect(x, y + 18 * s, lw - 24 * s, 18 * s), "green = most dinos still up 20 s after landing", B(11, SoftWhite));
-            for (int i = 0; i < _legendLines.Length; i++) Label(new Rect(x, y + (38 + 18 * i) * s, lw - 24 * s, 18 * s), _legendLines[i], B(12, Color.white));
         }
 
         void DrawTray(float s)
@@ -662,6 +633,21 @@ namespace DinoWorlds.Game
             bool hasSel = sel >= 0 && sel < plan.Crafts.Count;
             var pull = new Rect(infoR.xMax + 8 * s, infoR.y, 150 * s, infoR.height);
             if (Button("raid.pull", pull, hasSel ? _btnInk : _btnGrey, "REMOVE CRAFT", T(13, Color.white, TextAnchor.MiddleCenter), hasSel) && hasSel) RemoveCraft();
+            // landing legend (draw only: never blocks a tap on a ring)
+            var lg = new Rect(pull.xMax + 8 * s, infoR.y, tray.xMax - pull.xMax - 8 * s, infoR.height);
+            if (Repaint && lg.width > 200 * s)
+            {
+                _pill.Draw(lg, false, false, false, false);
+                float gx = lg.x + 10 * s;
+                T(12, Ink).Draw(new Rect(gx, lg.y, 90 * s, lg.height), TempContent("LANDINGS"), false, false, false, false);
+                gx += 78 * s;
+                for (int g = 0; g < 3; g++)
+                {
+                    Tinted(new Rect(gx, lg.center.y - 7 * s, 14 * s, 14 * s), _chip, Toy.LandingColor((Insight.Landing)g));
+                    B(12, Ink).Draw(new Rect(gx + 17 * s, lg.y, 60 * s, lg.height), TempContent(GradeText[g]), false, false, false, false);
+                    gx += (g == 2 ? 0 : 66) * s;
+                }
+            }
             for (int k = 0; k < Rules.SpeciesCount; k++)
                 RaidCard(new Rect(tray.x + 14 * s + k * (cardW + 10 * s), tray.y + 12 * s, cardW, trayH - 24 * s), (DinoKind)k, s);
             var start = new Rect(tray.xMax - startW - 14 * s, tray.y + 16 * s, startW, trayH - 32 * s);
