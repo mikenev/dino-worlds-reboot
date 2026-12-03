@@ -224,7 +224,8 @@ namespace DinoWorlds.Game
         {
             if (Game.Screen != GameScreen.Raid) return false;
             var why = Session.WhyNotStart();
-            var replay = _qaReplay; _qaReplay = null;   // QA: replay a recorded rally log once
+            var replay = why == StartRefusal.None ? _qaReplay : null;   // QA: replay a recorded rally log once
+            if (why == StartRefusal.None) _qaReplay = null;
             if (why != StartRefusal.None || !Game.StartBattle(replay))
             {
                 LastRefusal = RefusalText(why);
@@ -391,6 +392,7 @@ namespace DinoWorlds.Game
                 else _framedFor = new Vector2Int(Screen.width, Screen.height);
             }
             HandleInput(now);
+            if (Portrait && Game.Screen == GameScreen.Raid && Session.Phase == RaidPhase.Battle && !Paused) { TogglePause(); if (QaMode) Debug.Log("DW:PAUSE portrait"); }
 
             bool inRaid = Game.Screen == GameScreen.Raid;
             if (inRaid && Session.Phase == RaidPhase.Battle && !Paused)

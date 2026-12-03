@@ -52,5 +52,18 @@ namespace DinoWorlds.Tests
             Feed(t, RealTimeTaps.Start, 5, 600f, 9f, 9f);
             Assert.IsTrue(Feed(t, RealTimeTaps.End, 5, 700f, 9f, 9f), "taps work again after a pinch");
         }
+
+        [Test]
+        public void AResetForgetsAFingerWhoseTouchEndNeverArrived()
+        {
+            // agy M3 review: a lost touchend (OS gesture, app switch) used to leave a finger down forever, so every later
+            // press looked like a pinch. The page sends Reset before a lone finger's touchstart and on blur / hidden.
+            var t = new RealTimeTaps();
+            Feed(t, RealTimeTaps.Start, 1, 0f, 10f, 10f);   // its end is never seen
+            Feed(t, RealTimeTaps.Reset, 0, 5000f, 0f, 0f);
+            Assert.AreEqual(0, t.FingersDown);
+            Feed(t, RealTimeTaps.Start, 2, 5000f, 20f, 20f);
+            Assert.IsTrue(Feed(t, RealTimeTaps.End, 2, 5100f, 20f, 20f), "the next press is a tap again");
+        }
     }
 }

@@ -99,7 +99,7 @@ namespace DinoWorlds.Sim
             }
         }
 
-        static string Tiles(int milli) { return (milli / 1000) + (milli % 1000 >= 50 ? "." + (milli % 1000 + 50) / 100 % 10 : ""); }
+        static string Tiles(int milli) { int t = (milli + 50) / 100; return (t / 10) + (t % 10 != 0 ? "." + t % 10 : ""); }
 
         public static string Plural(int n, string one) { return n == 1 ? "a " + one : n + " " + one + "s"; }
 

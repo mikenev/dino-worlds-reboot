@@ -294,7 +294,8 @@ namespace DinoWorlds.Game
         {
             EnsureStyles();
             if (Repaint) { _uiRectNow = 0; _btnCount = 0; }
-            switch (Game.Screen)
+            if (Portrait) DrawRotate();
+            else switch (Game.Screen)
             {
                 case GameScreen.Home: DrawHome(); break;
                 case GameScreen.Map: DrawHome(); DrawMap(); break;
@@ -429,6 +430,15 @@ namespace DinoWorlds.Game
             switch (k) { case DinoKind.Velociraptor: return "RAPTOR"; case DinoKind.Ankylosaurus: return "ANKYLO"; case DinoKind.Dilophosaurus: return "DILO"; default: return "T. REX"; }
         }
 
+        static readonly string[] _nestText = new string[Rules.MaxCraft * Rules.CraftSpace + 1];
+        static string NestText(int cap)   // cached: OnGUI asks every frame
+        {
+            int max = Rules.MaxCraft * Rules.CraftSpace;
+            if (cap >= max) cap = max;
+            if (cap < 0) cap = 0;
+            return _nestText[cap] ?? (_nestText[cap] = cap >= max ? "+1 flock space. The flock is at its max (" + max + "): four full craft." : "+1 flock space for your raids (flock now " + cap + ", max " + max + ").");
+        }
+
         static string BuildingEffect(Roost r, Building b)
         {
             switch (b.Kind)
@@ -437,7 +447,7 @@ namespace DinoWorlds.Game
                 case BuildingKind.Hatchery: return b.Level == 1 ? "Flock space +0 (Nests add 1 each). Level 2 hatches Dilophosaurus (+2 space)." : b.Level == 2 ? "Flock space +2. Level 3 hatches Tyrannosaurus (+2 space)." : "Flock space +4. Every species hatched.";
                 case BuildingKind.AmberPit: return b.Level < 3 ? "Stores more Amber (+1500 per level)." : "Amber storage maxed.";
                 case BuildingKind.Workshop: return b.Level == 1 ? "Trains dinos to level 2. Level 2 trains to level 3." : "Trains dinos up to level 3.";
-                case BuildingKind.Nest: return r.PopulationCap >= Rules.MaxCraft * Rules.CraftSpace ? "+1 flock space. The flock is at its max (16): four full craft." : "+1 flock space for your raids (flock now " + r.PopulationCap + ", max 16).";
+                case BuildingKind.Nest: return NestText(r.PopulationCap);
                 default: return "";
             }
         }
@@ -780,6 +790,21 @@ namespace DinoWorlds.Game
                 int left = (b.RallyCooldownLeft + Rules.TickHz - 1) / Rules.TickHz;
                 Label(r, _rallyText.Get(left), T(17, SoftWhite, TextAnchor.MiddleCenter));
             }
+        }
+
+        /// <summary>A phone held upright: the layout needs landscape, so ask to turn it (battles pause, see Update).</summary>
+        bool Portrait { get { return PhoneLayout && Screen.height > Screen.width; } }
+
+        void DrawRotate()
+        {
+            var all = new Rect(0, 0, Screen.width, Screen.height);
+            Block(all);   // every tap lands on this overlay, none reach the world
+            if (Repaint) { var o = GUI.color; GUI.color = Dim; _dimStyle.Draw(all, false, false, false, false); GUI.color = o; }
+            float s = UiScale, w = Screen.width - 32f * Dpr;
+            var r = new Rect(16f * Dpr, Screen.height * 0.5f - 120 * s, w, 240 * s);
+            Panel(r, _panel);
+            Label(new Rect(r.x, r.y + 20 * s, r.width, 90 * s), "TURN YOUR PHONE\nSIDEWAYS", T(34, Gold, TextAnchor.MiddleCenter));
+            Label(new Rect(r.x + 16 * s, r.y + 120 * s, r.width - 32 * s, 100 * s), "Dino Worlds plays in landscape. A raid pauses until you turn back.", B(17, Color.white, TextAnchor.MiddleCenter, true));
         }
 
         void DrawPause(float s)

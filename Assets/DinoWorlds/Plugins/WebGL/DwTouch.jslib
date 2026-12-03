@@ -1,6 +1,8 @@
 // M3 goal 6: record touches on the browser's real clock (Event.timeStamp, the performance.now timeline) so taps don't depend on Unity's frame times.
 // Passive listeners only: Unity's own touch input is untouched. C# drains the queue with DW_TouchRead (5 floats per event:
-// type 0 start / 1 move / 2 end / 3 cancel, id, ms since init, x, y in canvas pixels with y up like Unity's screen space).
+// type 0 start / 1 move / 2 end / 3 cancel / 4 reset, id, ms since init, x, y in canvas pixels with y up like Unity's screen space).
+// A reset (forget every finger) is sent before a touchstart that is the only finger on the screen, and on blur / page hidden,
+// so a touchend the page never saw (OS gesture, app switch, queue overflow) cannot leave a finger stuck down.
 mergeInto(LibraryManager.library, {
   DW_TouchInit: function () {
     if (typeof window === 'undefined' || window.__dwTouchQ) return 1;
@@ -15,6 +17,7 @@ mergeInto(LibraryManager.library, {
       // the event's own input timestamp (same clock as performance.now): a busy main thread delays dispatch, not this
       var stamp = (e.timeStamp && e.timeStamp > 0) ? e.timeStamp : performance.now();
       var now = stamp - t0;
+      if (type === 0 && e.touches && e.touches.length === e.changedTouches.length) q.push(4, 0, now, 0, 0);
       for (var i = 0; i < e.changedTouches.length; i++) {
         var t = e.changedTouches[i];
         q.push(type, t.identifier % 1000000, now, (t.clientX - r.left) * sx, (r.bottom - t.clientY) * sy);
@@ -26,13 +29,16 @@ mergeInto(LibraryManager.library, {
     canvas.addEventListener('touchmove', function (e) { push(1, e); }, o);
     canvas.addEventListener('touchend', function (e) { push(2, e); }, o);
     canvas.addEventListener('touchcancel', function (e) { push(3, e); }, o);
+    function reset() { q.push(4, 0, performance.now() - t0, 0, 0); }
+    window.addEventListener('blur', reset, o);
+    document.addEventListener('visibilitychange', function () { if (document.hidden) reset(); }, o);
     return 1;
   },
   DW_TouchRead: function (ptr, maxEvents) {
     var q = window.__dwTouchQ;
     if (!q || q.length === 0) return 0;
     var n = Math.min(maxEvents, Math.floor(q.length / 5));
-    var base = ptr >> 2;
+    var base = ptr >>> 2;
     for (var i = 0; i < n * 5; i++) HEAPF32[base + i] = q[i];
     q.splice(0, n * 5);
     return n;

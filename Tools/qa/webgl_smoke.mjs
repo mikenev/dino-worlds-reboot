@@ -361,6 +361,19 @@ if (run('phone')) {
   n = ctx.logs.length;
   await button(ctx, 'raid.start', 'tap');
   check('phone: START tap begins battle', !!(await waitLog(ctx, /^DW:PHASE Battle/, 6000, n)));
+  // held upright: a "turn your phone" overlay and the raid pauses; turning back and RESUME carries on (agy M3 review)
+  n = ctx.logs.length;
+  await ctx.page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const pp = await waitLog(ctx, /^DW:PAUSE portrait/, 8000, n);
+  check('phone: portrait shows the turn-sideways overlay and pauses the raid', !!pp, pp || 'no pause');
+  await sleep(800);
+  await shot(ctx, 'phone-portrait');
+  await ctx.page.setViewport({ width: 844, height: 390, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await sleep(1200);
+  n = ctx.logs.length;
+  await button(ctx, 'pause.resume', 'tap');
+  check('phone: back in landscape, RESUME continues the raid', !!(await waitLog(ctx, /^DW:PAUSE 0/, 8000, n)));
+  n = ctx.logs.length;
   const r = await rallyOnHeart(ctx, 'tap', n);
   check('phone: a tap on the Roost Heart rallies', !!r, r || 'none');
   await sleep(600);

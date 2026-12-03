@@ -37,6 +37,8 @@ namespace DinoWorlds.Game
 #endif
         readonly RealTimeTaps _rtTaps = new RealTimeTaps();
         readonly float[] _rtBuf = new float[5 * 64];
+        // taps finished in one slow frame are handed out one per frame, so each UI tap gets its own OnGUI pass (agy M3 review)
+        readonly System.Collections.Generic.Queue<Vector2> _rtPending = new System.Collections.Generic.Queue<Vector2>();
         bool _rtReady, _touchSeen;
 
         /// <summary>WebGL: taps come from the page's real-clock touch log; pan and pinch still come from Unity's touches.</summary>
@@ -44,7 +46,7 @@ namespace DinoWorlds.Game
         {
             if (!RealTimeTouch) return;
             if (!_rtReady) { _rtReady = DW_TouchInit() == 1; if (!_rtReady) return; }
-            _rtTaps.MaxMove = _gestures.TapMaxMove;
+            _rtTaps.MaxMove = 14f * Dpr;   // canvas pixels: 14 CSS px
             int n;
             while ((n = DW_TouchRead(_rtBuf, 64)) > 0)
             {
@@ -57,9 +59,15 @@ namespace DinoWorlds.Game
                     if (!_rtTaps.Feed((int)_rtBuf[o], (int)_rtBuf[o + 1], _rtBuf[o + 2], _rtBuf[o + 3], _rtBuf[o + 4], out tap)) continue;
                     if (QaMode) Debug.Log("DW:TAP " + Mathf.RoundToInt(tap.X) + " " + Mathf.RoundToInt(Screen.height - tap.Y) + " ms=" + Mathf.RoundToInt(tap.Ms) + " clock=real");
                     _mouseFilter.OnTouch(Time.unscaledTime);
-                    PointerClick(new Vector2(tap.X, Screen.height - tap.Y), new Vector3(tap.X, tap.Y, 0), true);
+                    if (_rtPending.Count >= 8) _rtPending.Dequeue();
+                    _rtPending.Enqueue(new Vector2(tap.X, tap.Y));
                 }
                 if (n < 64) break;
+            }
+            if (_rtPending.Count > 0 && !_uiClick)
+            {
+                var p = _rtPending.Dequeue();
+                PointerClick(new Vector2(p.x, Screen.height - p.y), new Vector3(p.x, p.y, 0), true);
             }
         }
 
@@ -263,7 +271,7 @@ namespace DinoWorlds.Game
                 case Deployment.AddResult.NoCraft: Toast("Tap a shore ring to place a landing craft first."); return false;
                 case Deployment.AddResult.Locked: Toast(Rules.Name(k) + " hatches at Hatchery level " + Roost.HatcheryLevelFor(k) + ". Upgrade it at home."); return false;
                 case Deployment.AddResult.CraftFull: Toast("This craft is full (" + Rules.CraftSpace + " space). Place another craft."); return false;
-                case Deployment.AddResult.FlockFull: Toast("Flock space is full (" + Session.Roster.PopulationCap + "). A bigger Hatchery holds more."); return false;
+                case Deployment.AddResult.FlockFull: Toast("Flock space is full (" + Session.Roster.PopulationCap + "). A bigger Hatchery or another Nest holds more."); return false;
                 case Deployment.AddResult.KindLimit: Toast("At most " + Rules.MaxPerRaid(k) + " " + Rules.Name(k) + " per raid."); return false;
             }
             if (!Session.AddDino(k)) return false;

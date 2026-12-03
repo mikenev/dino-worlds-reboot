@@ -6,11 +6,12 @@ namespace DinoWorlds.Game
     /// Taps judged on the browser's own clock (M3 goal 6, QA M2 note 1). The WebGL page records touchstart / touchmove /
     /// touchend / touchcancel with performance.now() and the touch position; this class turns that stream into taps, so a
     /// short press counts however slowly Unity's frames arrive. One finger, at most MaxMs real milliseconds, moved at most
-    /// MaxMove pixels. Any second finger during the press (a pinch) or a cancel means no tap.
+    /// MaxMove pixels. Any second finger during the press (a pinch) or a cancel means no tap. A Reset event (sent when the
+    /// page sees a lone finger go down, or loses focus) forgets fingers whose touchend never arrived.
     /// </summary>
     public sealed class RealTimeTaps
     {
-        public const int Start = 0, Move = 1, End = 2, Cancel = 3;
+        public const int Start = 0, Move = 1, End = 2, Cancel = 3, Reset = 4;
         public float MaxMs = 450f;
         public float MaxMove = 14f;
 
@@ -52,6 +53,9 @@ namespace DinoWorlds.Game
                     tap = new Tap { X = e.X, Y = e.Y, Ms = tMs - e.T };
                     return true;
                 }
+                case Reset:   // the page saw no other finger on the screen (or lost focus): forget stale fingers
+                    _down.Clear(); _multi = false;
+                    return false;
                 default:
                     if (i >= 0) _down.RemoveAt(i);
                     if (_down.Count == 0) _multi = false;
