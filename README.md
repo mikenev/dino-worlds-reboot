@@ -1,21 +1,50 @@
 # Dino Worlds (reboot)
 
 A small, toy-like Unity WebGL game: an all-dinosaur flock raids fixed, hand-designed enemy isles.
-Deploy landing craft on the shore, press Start, and watch the fight play out on its own.
+Deploy landing craft on the shore, press Start, and steer the fight with a Rally Call.
 
 Engine: **Unity 6000.3.26f1**, WebGL target, built-in render pipeline, legacy Input Manager.
+
+## M3: fun pass
+
+- **Gentle first isle, then a ramp.** Each isle has a Roost Heart HP and a defense damage scale (`IsleInfo.DefensePct`):
+  Driftwood 3200 HP / 55%, Coral 4500 / 75%, Pinecrest 6000 / 90%, Caldera 7000 / 100%. On QA's plan-variation harness
+  (`Balance.QaNearFull`: seed 4242, 1500 random plans, near-full flocks) Driftwood went from 6% to 71% wins. On the full-flock
+  harness (`Balance.FullFlock`) the four isles win 63 / 47 / 28 / 19% without rallies.
+- **Deploy hints.** Each shore ring is coloured by a *measured* landing grade (`IsleInfo.Landings`). Green means at least 85%
+  of a craft's dinos are still up 20 s after landing, over random full-flock plans (`Balance.LandingSurvival`); red means
+  under 70%. A test re-measures the grades so they can't drift from the layouts. Rings are numbered 1..N in order along
+  the beaches (west beach north to south, then south beach west to east), and craft pills show the same shore number.
+  Every defense shows a tag with its range in tiles and its threat (e.g. "PECK 4.5 · 1 at a time"), plus its dashed
+  range ring. A legend pill above the tray explains the ring colours and never blocks a tap on a ring.
+- **Readable losses.** The result screen says why you lost (`Sim/Insight.cs`): "Your craft at shore 3 landed into a Peck
+  Tower and a Boulder Nest.", "Ran out of time: the Roost Heart still had 46% left.", or "Boulder Nests knocked out 6 of
+  your 10 dinos.". It always adds one tip, and it shows the elapsed raid time.
+- **Rally Call (the one mid-battle action).** Tap or click the isle, or press `E` for the Roost Heart. The whole flock
+  sprints (x1.4) at the structure nearest that point for 5 s. It is ready 5 s after landing and recharges for 25 s.
+  It is deterministic: every rally is a tick-stamped input in `Battle.Inputs` (`InputLog`, e.g. `112:R:15500,9500`),
+  applied at the start of a tick, and in the state hash. `new Battle(isle, plan, roster, log)` replays a log tick for tick.
+  Rallying the Heart roughly doubles the win rate on the harder isles (harness: 87 / 93 / 57 / 36%).
+- **Feel.** The raid clock is 2:30 and winning plans take about 1:45-2:00. Hits punch harder, sparks are bigger,
+  structure kills shake the camera, and the battle music sits under the combat SFX (levels below).
+- **Touch.** In WebGL, taps are judged on the browser's clock: `Plugins/WebGL/DwTouch.jslib` timestamps touches with
+  the event's own `Event.timeStamp` (the `performance.now()` clock) and `Game/Logic/RealTimeTaps.cs` turns them into taps, so slow frames no longer drop taps. On a phone
+  (touch plus a short side under 600 CSS px), the UI is sized in CSS pixels at about 0.9x the desktop layout per CSS
+  pixel, instead of about 0.5x. Taps finished in one slow frame are handled one per frame, and a lost `touchend` cannot
+  leave a finger stuck. A phone held upright gets a "turn your phone sideways" overlay, and a running raid pauses.
+- **QA hooks compiled out of the shipped build.** `?qa` works only in the editor and in the QA build (define `DW_QA`).
 
 ## M2: home roost, 4 species, 4 isles, touch
 
 ### Loop
-**Home Roost** (build, upgrade, train) -> **Map** (pick an isle) -> **Raid** (deploy, then an autonomous 2-4 min battle) -> **Result** (loot) -> back home.
+**Home Roost** (build, upgrade, train) -> **Map** (pick an isle) -> **Raid** (deploy, then a 1:30-2:30 battle you can steer with a Rally) -> **Result** (loot) -> back home.
 
-- **Economy** (`Sim/Roost.cs`, `Sim/Campaign.cs`): two currencies, **Amber** (capped by the Amber Pit) and **Bone Shards**.
+- **Economy** (`Sim/Roost.cs`, which holds `Roost` and `Campaign`): two currencies, **Amber** (capped by the Amber Pit) and **Bone Shards**.
   Raids pay amber + shards; a first clear pays a bonus and unlocks the next isle. Spends are validated by the sim, never the view.
 - **Home grid:** 10 x 7 cells of Art Dev's 2 m tile. Footprints: Roost Heart 3x3, Workshop 3x2 (long side on X, door +Z),
   Hatchery 2x2, Amber Pit 2x2, Nest 1x1. Buildings can be moved (ghost shows fit) and upgraded.
   - **Hatchery** level unlocks species (Dilophosaurus at Lv2, Tyrannosaurus at Lv3).
-  - **Workshop** trains dino levels. **Nests** raise the flock size cap. **Amber Pit** raises the amber cap.
+  - **Workshop** trains dino levels. Each **Nest** adds +1 flock space (up to 16, four full craft). **Amber Pit** raises the amber cap.
 - **Species:** Velociraptor (fast swarm, nearest target), Ankylosaurus (tank, goes for towers), Dilophosaurus (ranged spitter),
   Tyrannosaurus (heavy, goes for the Roost Heart).
 - **Defenses:** Roost Heart, Peck Tower (single target), Fan Spitter (cone spray, punishes swarms),
@@ -25,7 +54,7 @@ Engine: **Unity 6000.3.26f1**, WebGL target, built-in render pipeline, legacy In
   2. **Coral Shallows** - Fan Spitters; south and east beaches.
   3. **Pinecrest Ridge** - a rock ridge with three passes; Boulder Nests.
   4. **Ember Caldera** - a walled crater with every defense; beaches on all sides.
-- **Raid length:** the raid clock is 3:00. A sensible plan wins in about 2:20-2:45. A too-small flock is wiped out in 25-50 s,
+- **Raid length:** the raid clock is 2:30. A sensible plan wins in about 1:05-2:10. A too-small flock is wiped out in 25-80 s,
   and a stalled raid (no structure damaged for 25 s) ends early as a loss instead of running the clock.
 
 ### Controls
@@ -41,7 +70,9 @@ Engine: **Unity 6000.3.26f1**, WebGL target, built-in render pipeline, legacy In
 | Add dino | `1`-`4` or the card `+` | Tap card / `+` |
 | Undo dino / pull craft | Backspace / Delete, or `-` | `-` |
 | Start | Space, Enter or **START** (refusals shake START and explain why) | Tap **START** |
-| Pause / spectate speed | P or Esc / F (x1, x2) | Pause and x2 buttons |
+| Rally Call (mid-battle) | Click a target, or `E` for the Roost Heart | Tap a target |
+| Pause / spectate speed | P or Esc / F (x1, x2; resets to x1 each raid) | Pause and x2 buttons |
+| Leave deployment | `H` / Esc / **HOME**, then press again to confirm | Tap **HOME** twice |
 | Result | `R` retry, `H` / Esc home (Space/Enter are ignored so mashing can't skip it) | **RETRY** / **HOME** |
 
 The camera is Art Dev's style frame (rotation 52, 35 mm lens); pan moves the target inside the isle's bounds and zoom is 16-46 m.
@@ -77,24 +108,32 @@ Spectate speed (x2) and the QA `speed` hook only change how many ticks run per s
 Terrain, water and VFX are built in code (the art drop has no terrain export or VFX). There is no per-level building art yet,
 so levels show as a small height bump.
 
-**Audio:** `battle_loop` (0.5, loops) crossfades with `home_roost_loop` and ducks under stingers; species calls at 0.75
+**Audio:** `battle_loop` (0.25 since M3, loops) crossfades with `home_roost_loop` and ducks under stingers; species calls at 0.75
 (`raptor_chirp`, `ankylosaurus_call`, `dilophosaurus_call`, `tyrannosaurus_call`); `peck_tower_shot` fire + `tower_peck` hit;
 `fan_spitter_shot`, `boulder_nest_shot` / `boulder_nest_impact`, `spike_hedge_crunch`; `roost_crack` when the Heart breaks; amber and bone pickups on loot;
 win/lose stingers; `craft_splash` on placing/landing. Every SFX is throttled per clip.
+M3 mix (`python3 Tools/qa/audio_levels.py`, defaults to the shipped volumes; needs ffmpeg + numpy): this compares each clip's loudest 100 ms at its in-game volume with the battle loop's RMS.
+Peck hits went from -8.2 to +3.8 dB against the bed, tower shots from -2.7 to +6.5 dB, and hedge crunch from -4.2 to +6.3 dB.
 
 ## Building and testing
 Every Unity launch on the shared box must be guarded: `pgrep -x Unity` must be empty, check `df -h /`, and hold `flock /tmp/unity-build.lock`.
 
 - WebGL build: `Unity -batchmode -nographics -projectPath . -buildTarget WebGL -executeMethod DinoWorlds.EditorTools.BuildWeb.Build`.
-  Output defaults to `/workspace/dino-worlds-reboot-build/webgl-m2` (outside the repo); set `DW_BUILD_OUT` to override.
+  Output defaults to `/workspace/dino-worlds-reboot-build/webgl-m3` (outside the repo); set `DW_BUILD_OUT` to override.
+  `DW_BUILD_QA=1` builds the QA build (`DW_QA` define, default `webgl-m3-qa`), which is the only build that honours `?qa`.
   The build only generates `Scenes/Main.unity` if it is missing, so it never rewrites the committed scene.
 - Tests: `-runTests -testPlatform EditMode` (sim layout, determinism, outcomes, raid length, species/defenses, economy, campaign,
   input logic) and `-testPlatform PlayMode` (the real `GameController`: home spend -> raid -> loot -> retry -> home, every isle
   matching the pure sim, pause and spectate speed).
-- Browser smoke: serve the build, then `NODE_PATH=<puppeteer-core dir> node Tools/qa/webgl_smoke.mjs http://localhost:8812/ <shotDir>`.
-  It covers a plain load, the desktop flow (build, map, refused START, hand-built plan, pause, win, mashing, camera reset, home,
-  unlock), the touch flow (taps, drag, pinch, re-centre, start, retry) and per-isle hashes, with zero console errors.
+- Browser smoke: serve both builds, then `SHIP=http://localhost:8813/ NODE_PATH=<puppeteer-core dir> node Tools/qa/webgl_smoke.mjs http://localhost:8814/ <shotDir>`.
+  It checks that the shipped build ignores `?qa`. On the QA build it covers:
+  - the desktop flow (build, map, refused START, a hand-built plan with hints, pause, win, mashing, camera reset, home, unlock)
+  - a click Rally that replays to the same hash
+  - the touch flow with 300 ms presses (taps, drag, pinch, re-centre, start, retry, confirmed HOME)
+  - a 844x390 phone viewport (bigger UI, tap to Rally, portrait overlay + pause)
+  - per-isle hashes and loss reasons
+  Every section must log zero console errors.
 
-QA-only URL hooks (all inert without `?qa`): `isle=0-3`, `preset=strong|weak|rush|short`, `grant=A,S` (amber, shards),
+QA-only URL hooks (QA build and editor only; compiled out of the shipped build; inert without `?qa`): `replay=<input log>`, `isle=0-3`, `preset=strong|weak|rush|short`, `grant=A,S` (amber, shards),
 `autostart=1`, `speed=N`, `scenery=N`. They add `DW:` console lines (screens, economy, phases, results, slots, ticks, UI button
 positions, refusals, pause, camera, touch).

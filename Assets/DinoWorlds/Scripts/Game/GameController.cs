@@ -55,8 +55,10 @@ namespace DinoWorlds.Game
         ulong _lastEcon;
         int _lastLoggedTen = -1;
         bool _autoStart;
+#pragma warning disable 0649   // the ?qa fields are only assigned in editor / DW_QA builds
         int _qaIsle = -1;
         string _qaPreset;
+#pragma warning restore 0649
         Vector2Int _framedFor;
         float _startShake;
         float _duck = 1f;
@@ -106,8 +108,18 @@ namespace DinoWorlds.Game
             ResetCamera();
         }
 
+        /// <summary>?qa hooks exist only in the editor and in QA builds (scripting define DW_QA, BuildWeb.BuildQa); the shipped
+        /// WebGL build compiles them out, so ?qa&amp;grant=... does nothing there (QA M2 note 4).</summary>
+        public const bool QaHooksBuilt =
+#if DW_QA || UNITY_EDITOR
+            true;
+#else
+            false;
+#endif
+
         void ParseUrl(string url)
         {
+#if DW_QA || UNITY_EDITOR
             if (string.IsNullOrEmpty(url)) return;
             int hash = url.IndexOf('#');
             if (hash >= 0) url = url.Substring(0, hash);
@@ -134,7 +146,15 @@ namespace DinoWorlds.Game
             if (args.TryGetValue("isle", out v)) { int i; if (int.TryParse(v, out i)) _qaIsle = Mathf.Clamp(i, 0, IsleLayout.IsleCount - 1); }
             if (args.TryGetValue("preset", out v)) { _qaPreset = v; if (_qaIsle < 0) _qaIsle = 0; }
             if (args.TryGetValue("autostart", out v)) _autoStart = v != "0";
+            if (args.TryGetValue("replay", out v) && v.Length > 0 && v != "-")
+            {
+                try { _qaReplay = InputLog.Parse(v); }
+                catch (FormatException) { Debug.Log("DW:QA bad replay log"); }
+            }
+#endif
         }
+
+        List<BattleInput> _qaReplay;
 
         static string Unescape(string s)
         {
@@ -196,7 +216,7 @@ namespace DinoWorlds.Game
             RebuildBattleViews();
             SyncScreenObjects();
             ResetCamera();
-            Toast(Session.Plan.Crafts.Count > 0 ? "Your last plan here is loaded. Tweak it or press START." : "Tap a glowing shore ring to beach a landing craft.");
+            Toast(Session.Plan.Crafts.Count > 0 ? "Your last plan here is loaded. Tweak it or press START." : "Beach a craft on a shore ring. Green rings: most dinos survive the landing.");
             return true;
         }
 
@@ -204,7 +224,8 @@ namespace DinoWorlds.Game
         {
             if (Game.Screen != GameScreen.Raid) return false;
             var why = Session.WhyNotStart();
-            if (why != StartRefusal.None || !Game.StartBattle())
+            var replay = why == StartRefusal.None ? _qaReplay : null;   // QA: replay a recorded rally log once
+            if (why != StartRefusal.None || !Game.StartBattle(replay))
             {
                 LastRefusal = RefusalText(why);
                 Toast(LastRefusal);
@@ -212,11 +233,14 @@ namespace DinoWorlds.Game
                 if (QaMode) Debug.Log("DW:REFUSED " + why);
                 return false;
             }
+            _qaReplay = null;
             Paused = false;
             _acc = 0;
             _lastLoggedTen = -1;
             RebuildBattleViews();
-            Toast("Raid launched! The flock fights on its own now.");
+            _rallyHinted = false;
+            if (QaMode && replay != null) Debug.Log("DW:QA replay inputs=" + InputLog.Format(replay));
+            Toast("Raid launched! Once the flock lands, tap a target to RALLY them onto it.");
             return true;
         }
 
@@ -235,7 +259,7 @@ namespace DinoWorlds.Game
         public bool Retry()
         {
             if (Game.Screen != GameScreen.Raid || !Game.Retry()) return false;
-            Paused = false;
+            Paused = false; SpectateSpeed = 1;   // QA M2 note 8: x2 never carries into the next raid
             _lastLoggedTen = -1;
             _gate.Hide();
             RebuildBattleViews();
@@ -247,8 +271,8 @@ namespace DinoWorlds.Game
         public bool ReturnHome()
         {
             if (!Game.ReturnHome()) return false;
-            Paused = false;
-            _resultFor = -1;   // the next raid's result text is rebuilt (Attempts restarts at 1)
+            Paused = false; SpectateSpeed = 1; _leaveArmedUntil = -1f;
+            _resultFor = -1; _noteFor = -1;   // the next raid's result text is rebuilt (Attempts restarts at 1)
             _gate.Hide();
             ClearBattleViews();
             SyncScreenObjects();
@@ -289,14 +313,26 @@ namespace DinoWorlds.Game
                 _rig.Bounds = Framing.Land(isle, 1.5f);
                 var focus = new Vector3(isle.Width * 0.5f, 0, isle.Height * 0.5f + 0.6f);
                 _rig.ResetView(focus, 38f);
-                float trayTop = Screen.height - (TrayHeight + 64f) * UiScale;
-                for (int guard = 0; guard < 60; guard++)
+                // every shore ring (and its badge) must sit between the title plate and the tray: nudge, then zoom out if needed
+                float u = UiScale;
+                float trayTop = Screen.height - (TrayHeight + (Compact ? 48f : 64f)) * u;
+                float top = (Compact ? 56f : 82f) * u + 50f * u;
+                for (int guard = 0; guard < 120; guard++)
                 {
-                    float lowest = 0;
-                    for (int i = 0; i < isle.ShoreSlots.Length; i++) lowest = Mathf.Max(lowest, SlotScreenPoint(i).y);
-                    if (lowest <= trayTop) break;
-                    focus.z -= 0.25f;
-                    _rig.ResetView(focus, _rig.Distance);
+                    float lowest = 0, highest = float.MaxValue, left = float.MaxValue, right = 0;
+                    for (int i = 0; i < isle.ShoreSlots.Length; i++)
+                    {
+                        var sp = SlotScreenPoint(i);
+                        lowest = Mathf.Max(lowest, sp.y); highest = Mathf.Min(highest, sp.y);
+                        left = Mathf.Min(left, sp.x); right = Mathf.Max(right, sp.x);
+                    }
+                    bool low = lowest > trayTop, high = Compact && highest < top, side = Compact && (left < 24f * u || right > Screen.width - 24f * u);   // desktop framing unchanged from M2
+                    if (!low && !high && !side) break;
+                    float dist = _rig.Distance;
+                    if ((low && high) || side) { if (dist >= Framing.MaxDistance - 0.01f) break; dist += 1f; }
+                    else if (low) focus.z -= 0.25f;
+                    else focus.z += 0.25f;
+                    _rig.ResetView(focus, dist);
                 }
                 if (QaMode) QaLogSlots();
             }
@@ -356,6 +392,7 @@ namespace DinoWorlds.Game
                 else _framedFor = new Vector2Int(Screen.width, Screen.height);
             }
             HandleInput(now);
+            if (Portrait && Game.Screen == GameScreen.Raid && Session.Phase == RaidPhase.Battle && !Paused) { TogglePause(); if (QaMode) Debug.Log("DW:PAUSE portrait"); }
 
             bool inRaid = Game.Screen == GameScreen.Raid;
             if (inRaid && Session.Phase == RaidPhase.Battle && !Paused)
@@ -419,6 +456,11 @@ namespace DinoWorlds.Game
 
         float _lootSfxAt; int _lootSfxStage = 2;
 
+        // M3 goal 5: the battle bed sits under the combat SFX. Measured with Tools/qa/audio_levels.py (loudest 100 ms of each clip
+        // at its in-game volume vs the battle loop's RMS): before, peck hits -8.2 dB and hedge crunch -4.2 dB under the bed.
+        public const float BattleMusicVolume = 0.25f;
+        public const float PeckShotVolume = 1f, PeckHitVolume = 1f, HedgeVolume = 1f, FanVolume = 0.9f, BoulderShotVolume = 0.8f, BoulderHitVolume = 0.9f;
+
         void StartWhenLoaded(AudioSource src, AudioClip clip)
         {
             if (src.isPlaying || clip == null) return;
@@ -434,7 +476,7 @@ namespace DinoWorlds.Game
             bool raid = Game.Screen == GameScreen.Raid;
             if (_duck < 1f) _duck = Mathf.Min(1f, _duck + dt * 0.18f);
             float home = raid ? 0f : 0.45f;
-            float battle = raid ? 0.5f * _duck : 0f;
+            float battle = raid ? BattleMusicVolume * _duck : 0f;
             _musicHome.volume = Mathf.MoveTowards(_musicHome.volume, home * MasterVolume, dt * 0.6f);
             _musicBattle.volume = Mathf.MoveTowards(_musicBattle.volume, battle * MasterVolume, dt * 0.6f);
             StartWhenLoaded(_musicHome, Sound.HomeLoop);    // WebGL starts audio after the first click/key
@@ -455,7 +497,7 @@ namespace DinoWorlds.Game
             return Toy.World(s.CenterX, s.CenterY, h);
         }
 
-        void OnDartArrive(Vector3 p) { Sfx(Sound.PeckHit, 0.09f, 0.5f); }
+        void OnDartArrive(Vector3 p) { Sfx(Sound.PeckHit, 0.09f, PeckHitVolume); }
 
         void ConsumeEvents(Battle b)
         {
@@ -468,23 +510,23 @@ namespace DinoWorlds.Game
                         _structureViews[e.Source].FaceTowards(Toy.World(e.Bx, e.By));
                         _structureViews[e.Source].Recoil();
                         _fx.Dart(Toy.World(e.Ax, e.Ay, 1.6f), Toy.World(e.Bx, e.By, 0.45f), 0.18f / sp, _onDartArrive);
-                        Sfx(Sound.PeckShot, 0.09f, 0.7f);
+                        Sfx(Sound.PeckShot, 0.09f, PeckShotVolume);
                         break;
                     case SimEventType.FanSpit:
                         _structureViews[e.Source].FaceTowards(Toy.World(e.Bx, e.By));
                         _structureViews[e.Source].Recoil();
                         _fx.Spray(Toy.World(e.Ax, e.Ay, 0.9f), Toy.World(e.Bx, e.By, 0.15f), Rules.Defense(StructureKind.FanSpitter).Splash / 1000f, 0.3f / sp);
-                        Sfx(Sound.FanShot, 0.12f, 0.7f);
+                        Sfx(Sound.FanShot, 0.12f, FanVolume);
                         break;
                     case SimEventType.BoulderLaunch:
                         _structureViews[e.Source].FaceTowards(Toy.World(e.Bx, e.By));
                         _structureViews[e.Source].Recoil();
                         _fx.Boulder(Toy.World(e.Ax, e.Ay, 1.2f), Toy.World(e.Bx, e.By, 0.2f), Rules.Defense(StructureKind.BoulderNest).Flight / (float)Rules.TickHz / sp);
-                        Sfx(Sound.BoulderShot, 0.15f, 0.7f);
+                        Sfx(Sound.BoulderShot, 0.15f, BoulderShotVolume);
                         break;
                     case SimEventType.BoulderImpact:
                         _fx.Ring(Toy.World(e.Bx, e.By), Rules.Defense(StructureKind.BoulderNest).Splash / 1000f, Toy.Dust, 0.35f / sp);
-                        Sfx(Sound.BoulderImpact, 0.12f, 0.75f);
+                        Sfx(Sound.BoulderImpact, 0.12f, BoulderHitVolume); _rig.Shake(0.18f);
                         break;
                     case SimEventType.DinoSpit:
                         if (e.Source < _dinoViews.Count)
@@ -499,16 +541,33 @@ namespace DinoWorlds.Game
                     case SimEventType.HedgePrick:
                         if (e.Source < _dinoViews.Count) _dinoViews[e.Source].Hop();
                         if (e.Target < _structureViews.Count) _structureViews[e.Target].Punch();
-                        _fx.Spark(Toy.World(e.Bx, e.By, 0.6f), sp);
-                        if (e.Type == SimEventType.HedgePrick) Sfx(Sound.HedgeCrunch, 0.25f, 0.6f);
+                        _fx.Spark(Toy.World(e.Bx, e.By, 0.6f), sp, b.Units[e.Source].Kind == DinoKind.Tyrannosaurus ? 0.95f : 0.6f);
+                        if (e.Type == SimEventType.HedgePrick) Sfx(Sound.HedgeCrunch, 0.25f, HedgeVolume);
                         else SpeciesCall(b.Units[e.Source].Kind, 1.4f, 0.45f);
                         break;
                     case SimEventType.StructureDown:
                     {
                         var st = b.Structures[e.Source];
                         var p = Toy.World(st.CenterX, st.CenterY);
-                        if (st.Def.Kind == StructureKind.RoostHeart) { _fx.Ring(p, 2.2f, Toy.HeartGlow, 0.7f); Sfx(Sound.RoostCrack, 0.1f, 0.8f); }
-                        else _fx.Puff(p + Vector3.up * 0.5f, Toy.Dust, 0.9f, 0.5f);
+                        if (st.Def.Kind == StructureKind.RoostHeart) { _fx.Ring(p, 2.6f, Toy.HeartGlow, 0.8f); Sfx(Sound.RoostCrack, 0.1f, 0.9f); _rig.Shake(1f); }
+                        else
+                        {
+                            _fx.Puff(p + Vector3.up * 0.5f, Toy.Dust, 1.4f, 0.55f);
+                            _fx.Ring(p, 1.4f, Toy.Dust, 0.45f);
+                            if (st.Def.Kind != StructureKind.SpikeHedge) { _rig.Shake(0.55f); Sfx(Sound.BoulderImpact, 0.1f, 0.8f); }
+                        }
+                        break;
+                    }
+                    case SimEventType.Rally:
+                    {
+                        var at = Toy.World(e.Ax, e.Ay);
+                        var to = Toy.World(e.Bx, e.By);
+                        _fx.Ring(at, 1.2f, Gold, 0.5f);
+                        _fx.Ring(to, 2.4f, Gold, 0.8f);
+                        if (e.Target < _structureViews.Count) _structureViews[e.Target].Punch();
+                        Sfx(Sound.TRexCall, 0.2f, 1f);
+                        _rig.Shake(0.35f);
+                        if (QaMode) Debug.Log("DW:RALLY tick=" + b.Tick + " at=" + e.Ax + "," + e.Ay + " target=" + e.Target + " kind=" + b.Structures[e.Target].Def.Kind + " inputs=" + InputLog.Format(b.Inputs));
                         break;
                     }
                     case SimEventType.DinoDown:
@@ -523,6 +582,43 @@ namespace DinoWorlds.Game
                     }
                 }
             }
+        }
+
+        // ------------------------------------------------------------------ Rally Call (M3 goal 4)
+
+        bool _rallyHinted;
+
+        /// <summary>Tap/click on the isle mid-battle: rally the flock onto the structure nearest that point.</summary>
+        public bool RallyAtScreen(Vector3 screen)
+        {
+            var p = GroundPoint(screen);
+            return RallyAtWorld(p.x, p.z);
+        }
+
+        public bool RallyAtWorld(float x, float z)
+        {
+            if (Game.Screen != GameScreen.Raid || Session.Phase != RaidPhase.Battle || Paused) return false;
+            var b = Session.Battle;
+            if (b.Replaying) { Toast("Replaying a recorded raid: rallies come from the log."); return false; }
+            if (!b.RallyReady)
+            {
+                int left = (b.RallyCooldownLeft + Rules.TickHz - 1) / Rules.TickHz;
+                Toast(b.Tick < Rules.LandingDelayTicks + Rules.RallyFirstTicks ? "Rally is ready a moment after the flock lands." : "Rally recharging: " + left + " s.");
+                return false;
+            }
+            int mx = Mathf.RoundToInt(x * 1000f), my = Mathf.RoundToInt(z * 1000f);
+            mx = Mathf.Clamp(mx, 0, Session.Isle.Width * 1000 - 1); my = Mathf.Clamp(my, 0, Session.Isle.Height * 1000 - 1);
+            if (!Session.Rally(mx, my)) return false;
+            if (QaMode) Debug.Log("DW:RALLY-QUEUED tick=" + b.Tick + " at=" + mx + "," + my);
+            return true;
+        }
+
+        /// <summary>Keyboard: E rallies onto the Roost Heart.</summary>
+        public bool RallyOnHeart()
+        {
+            if (Game.Screen != GameScreen.Raid || Session.Battle == null) return false;
+            var h = Session.Battle.Heart;
+            return RallyAtWorld(h.CenterX / 1000f, h.CenterY / 1000f);
         }
 
         void SpeciesCall(DinoKind k, float gap, float vol)
@@ -594,7 +690,13 @@ namespace DinoWorlds.Game
                 if (Session.Phase == RaidPhase.Result)
                     Debug.Log("DW:RESULT isle=" + Game.IsleId + " outcome=" + battle.Outcome + " ticks=" + battle.Tick + " seconds=" + battle.Seconds.ToString("0.0", CultureInfo.InvariantCulture)
                               + " hash=" + battle.StateHash().ToString("x16") + " amber=" + Game.LastReward.Amber + " shards=" + Game.LastReward.Shards + " first=" + (Game.LastReward.FirstClear ? 1 : 0)
-                              + " plan=" + Session.Plan.Describe());
+                              + " plan=" + Session.Plan.Describe() + " inputs=" + (battle.Inputs.Count > 0 ? InputLog.Format(battle.Inputs) : "-")
+                              + " reason=" + (Insight.Explain(battle).Reason ?? "-"));
+                if (Session.Phase == RaidPhase.Battle)
+                {
+                    var hp = GuiPoint(Toy.World(battle.Heart.CenterX, battle.Heart.CenterY));
+                    Debug.Log("DW:HEART " + (hp.x / Screen.width).ToString("0.0000", CultureInfo.InvariantCulture) + " " + (hp.y / Screen.height).ToString("0.0000", CultureInfo.InvariantCulture));
+                }
                 if (Session.Phase == RaidPhase.Deploy && _autoStart) { _autoStart = false; StartRaid(); }
             }
             if (battle != null && Session.Phase == RaidPhase.Battle)

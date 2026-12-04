@@ -173,6 +173,8 @@ namespace DinoWorlds.Sim
         public bool Spawned, Alive;
         public int RepathWait;
         public int Facing;             // 0..7, cosmetic hint for the view
+        public int KilledBy = -1;      // structure id that dealt the last blow (loss reports)
+        public int DeathTick;
     }
 
     public sealed class StructureState
@@ -180,6 +182,7 @@ namespace DinoWorlds.Sim
         public StructureDef Def;
         public int Hp, MaxHp;
         public int Cooldown;
+        public int Kills, DamageDealt;  // loss reports: which defenses did the work
         public bool Alive { get { return Hp > 0; } }
         public int CenterX { get { return Def.X * 1000 + Def.Size * 500; } }
         public int CenterY { get { return Def.Y * 1000 + Def.Size * 500; } }
@@ -192,13 +195,53 @@ namespace DinoWorlds.Sim
         public int X, Y;               // last known target position
     }
 
-    public enum SimEventType : byte { DinoStrike, TowerShot, HedgePrick, StructureDown, DinoDown, DinoLanded, DinoSpit, FanSpit, BoulderLaunch, BoulderImpact }
+    public enum SimEventType : byte { DinoStrike, TowerShot, HedgePrick, StructureDown, DinoDown, DinoLanded, DinoSpit, FanSpit, BoulderLaunch, BoulderImpact, Rally }
 
     public struct SimEvent
     {
         public SimEventType Type;
         public int Source, Target;     // ids (unit or structure, by type)
         public int Ax, Ay, Bx, By;     // milli-tiles
+    }
+
+    /// <summary>The one mid-battle action (M3): Rally Call pulls the whole flock onto the structure nearest a point.</summary>
+    public enum InputKind : byte { Rally }
+
+    /// <summary>A player input, stamped with the sim tick it takes effect on. A battle is fully reproduced by
+    /// (layout, deployment, roster, input log).</summary>
+    public struct BattleInput
+    {
+        public int Tick;
+        public InputKind Kind;
+        public int X, Y;               // milli-tiles
+        public override string ToString() { return Tick + ":R:" + X + "," + Y; }
+    }
+
+    /// <summary>Text form of an input log ("120:R:12500,8300;340:R:..."), for QA logs and replays.</summary>
+    public static class InputLog
+    {
+        public static string Format(IList<BattleInput> inputs)
+        {
+            var parts = new string[inputs.Count];
+            for (int i = 0; i < inputs.Count; i++) parts[i] = inputs[i].ToString();
+            return string.Join(";", parts);
+        }
+
+        public static List<BattleInput> Parse(string text)
+        {
+            var list = new List<BattleInput>();
+            if (string.IsNullOrEmpty(text)) return list;
+            foreach (var part in text.Split(';'))
+            {
+                var f = part.Split(':');
+                if (f.Length != 3 || f[1] != "R") throw new FormatException("bad input '" + part + "'");
+                var xy = f[2].Split(',');
+                if (xy.Length != 2) throw new FormatException("bad input '" + part + "'");
+                list.Add(new BattleInput { Tick = int.Parse(f[0], System.Globalization.CultureInfo.InvariantCulture), Kind = InputKind.Rally,
+                    X = int.Parse(xy[0], System.Globalization.CultureInfo.InvariantCulture), Y = int.Parse(xy[1], System.Globalization.CultureInfo.InvariantCulture) });
+            }
+            return list;
+        }
     }
 
     /// <summary>
@@ -219,6 +262,20 @@ namespace DinoWorlds.Sim
         public int HeartId { get; private set; }
         public int LastDamageTick { get; private set; }
 
+        // ---- Rally Call (M3 goal 4): the only mid-battle input, recorded as a tick-stamped log
+        public readonly List<BattleInput> Inputs = new List<BattleInput>();   // applied so far, in order
+        readonly List<BattleInput> _replay;                                    // a log to replay (null for a live battle)
+        int _replayIdx;
+        public int RallyTarget { get; private set; } = -1;                     // structure the flock is pulled to
+        public int RallyUntil { get; private set; }                            // rally sprint lasts until this tick
+        public int RallyReadyTick { get; private set; } = Rules.LandingDelayTicks + Rules.RallyFirstTicks;
+        public int RallyX { get; private set; }
+        public int RallyY { get; private set; }
+        public bool Replaying { get { return _replay != null; } }
+        public bool RallyReady { get { return !Finished && !Replaying && Tick >= RallyReadyTick; } }
+        public int RallyCooldownLeft { get { return Math.Max(0, RallyReadyTick - Tick); } }
+        public bool Rallying { get { return Tick < RallyUntil && RallyTarget >= 0 && Structures[RallyTarget].Alive; } }
+
         readonly int[] _tileStructure;
         readonly Pathfinder _pf;
         readonly Func<int, bool> _blocked;
@@ -226,6 +283,14 @@ namespace DinoWorlds.Sim
         readonly Func<int, bool> _goal;
         int _goalTarget;
         long _goalRangeSq;
+
+        /// <summary>Replay a recorded battle: the inputs are applied on their ticks and live rallies are refused.</summary>
+        public Battle(IsleLayout isle, Deployment plan, Roster roster, IList<BattleInput> replay) : this(isle, plan, roster)
+        {
+            _replay = new List<BattleInput>(replay);
+            for (int i = 1; i < _replay.Count; i++)
+                if (_replay[i].Tick <= _replay[i - 1].Tick) throw new ArgumentException("input log must be in tick order");
+        }
 
         public Battle(IsleLayout isle, Deployment plan, Roster roster = null)
         {
@@ -301,6 +366,14 @@ namespace DinoWorlds.Sim
             if (Finished) return;
             Events.Clear();
             Tick++;
+            if (Tick == RallyUntil && RallyTarget >= 0)
+            {
+                // the call is over: the flock goes back to choosing its own targets
+                for (int u = 0; u < Units.Count; u++) if (Units[u].Alive && Units[u].Target == RallyTarget) { Units[u].Target = -1; Units[u].RepathWait = 0; }
+            }
+            if (_replay != null)
+                while (_replayIdx < _replay.Count && _replay[_replayIdx].Tick <= Tick) ApplyInput(_replay[_replayIdx++]);
+            else if (_pendingSet) { _pendingSet = false; var inp = _pending; inp.Tick = Tick; ApplyInput(inp); }
 
             for (int u = 0; u < Units.Count; u++)
             {
@@ -346,6 +419,60 @@ namespace DinoWorlds.Sim
 
         public void RunToEnd() { while (!Finished) Step(); }
 
+        BattleInput _pending; bool _pendingSet;
+
+        /// <summary>Live Rally Call at a point (milli-tiles). It takes effect on the next tick and is recorded in Inputs.
+        /// Refused while cooling down, before the craft land, after the end, or when replaying.</summary>
+        public bool Rally(int x, int y)
+        {
+            if (!RallyReady || _pendingSet) return false;
+            if (x < 0 || y < 0 || x >= Isle.Width * 1000 || y >= Isle.Height * 1000) return false;
+            if (NearestStructureTo(x, y) < 0) return false;
+            _pending = new BattleInput { Kind = InputKind.Rally, X = x, Y = y };
+            _pendingSet = true;
+            return true;
+        }
+
+        void ApplyInput(BattleInput inp)
+        {
+            if (Tick < RallyReadyTick) return;                 // a log can't cheat the cooldown
+            int target = NearestStructureTo(inp.X, inp.Y);
+            if (target < 0) return;
+            Inputs.Add(inp);
+            RallyTarget = target; RallyX = inp.X; RallyY = inp.Y;
+            RallyUntil = Tick + Rules.RallyTicks;
+            RallyReadyTick = Tick + Rules.RallyCooldownTicks;
+            Events.Add(new SimEvent { Type = SimEventType.Rally, Source = -1, Target = target, Ax = inp.X, Ay = inp.Y, Bx = Structures[target].CenterX, By = Structures[target].CenterY });
+            for (int u = 0; u < Units.Count; u++)
+            {
+                var unit = Units[u];
+                if (unit.Alive && unit.Target != target) { unit.Target = -1; unit.RepathWait = 0; }   // retarget this tick
+            }
+        }
+
+        /// <summary>Insight helper: the path a heart-bound dino would take from a tile on the untouched isle.</summary>
+        public bool PathToHeart(int fromTile, List<int> path)
+        {
+            _goalTarget = HeartId; _goalRangeSq = 0;
+            path.Clear();
+            return _pf.Find(fromTile, _blocked, _penalty, _goal, path);
+        }
+
+        int NearestStructureTo(int x, int y)
+        {
+            int best = -1; long bestD = long.MaxValue;
+            for (int s = 0; s < Structures.Length; s++)
+            {
+                var st = Structures[s];
+                if (!st.Alive || st.Def.Kind == StructureKind.SpikeHedge) continue;
+                long d2 = Dist2(x, y, st.CenterX, st.CenterY);
+                if (d2 < bestD) { bestD = d2; best = s; }
+            }
+            return best;
+        }
+
+        int Scaled(int dmg) { int p = Isle.Info.DefensePct; return p > 0 ? Math.Max(1, dmg * p / 100) : dmg; }
+
         static long Dist2(int ax, int ay, int bx, int by) { long dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; }
 
         void FirePeck(int s, StructureState st)
@@ -363,7 +490,7 @@ namespace DinoWorlds.Sim
             if (best == null) return;
             st.Cooldown = ds.Cooldown;
             Events.Add(new SimEvent { Type = SimEventType.TowerShot, Source = s, Target = best.Id, Ax = st.CenterX, Ay = st.CenterY, Bx = best.X, By = best.Y });
-            DamageUnit(best, ds.Damage);
+            DamageUnit(best, Scaled(ds.Damage), s);
         }
 
         /// <summary>Fan Spitter: aims at the dino with the most Velociraptors around it, splashing everyone near the impact.</summary>
@@ -393,7 +520,7 @@ namespace DinoWorlds.Sim
             for (int v = 0; v < Units.Count; v++)
             {
                 var o = Units[v];
-                if (o.Alive && Dist2(o.X, o.Y, cx, cy) <= sp2) DamageUnit(o, ds.Damage);
+                if (o.Alive && Dist2(o.X, o.Y, cx, cy) <= sp2) DamageUnit(o, Scaled(ds.Damage), s);
             }
         }
 
@@ -414,7 +541,7 @@ namespace DinoWorlds.Sim
             }
             if (best == null) return;
             st.Cooldown = ds.Cooldown;
-            Boulders.Add(new Boulder { Source = s, Target = best.Id, ImpactTick = Tick + ds.Flight, Damage = ds.Damage, X = best.X, Y = best.Y });
+            Boulders.Add(new Boulder { Source = s, Target = best.Id, ImpactTick = Tick + ds.Flight, Damage = Scaled(ds.Damage), X = best.X, Y = best.Y });
             Events.Add(new SimEvent { Type = SimEventType.BoulderLaunch, Source = s, Target = best.Id, Ax = st.CenterX, Ay = st.CenterY, Bx = best.X, By = best.Y });
         }
 
@@ -439,17 +566,22 @@ namespace DinoWorlds.Sim
                 {
                     var o = Units[v];
                     if (!o.Alive) continue;
-                    if (o.Id == b.Target || Dist2(o.X, o.Y, b.X, b.Y) <= sp2) DamageUnit(o, o.Id == b.Target ? b.Damage : b.Damage / 2);
+                    if (o.Id == b.Target || Dist2(o.X, o.Y, b.X, b.Y) <= sp2) DamageUnit(o, o.Id == b.Target ? b.Damage : b.Damage / 2, b.Source);
                 }
             }
         }
 
-        void DamageUnit(Unit unit, int dmg)
+        void DamageUnit(Unit unit, int dmg, int source)
         {
+            if (!unit.Alive) return;
+            int dealt = Math.Min(dmg, unit.Hp);
             unit.Hp -= dmg;
-            if (unit.Hp <= 0 && unit.Alive)
+            if (source >= 0) Structures[source].DamageDealt += dealt;
+            if (unit.Hp <= 0)
             {
                 unit.Hp = 0; unit.Alive = false;
+                unit.KilledBy = source; unit.DeathTick = Tick;
+                if (source >= 0) Structures[source].Kills++;
                 Events.Add(new SimEvent { Type = SimEventType.DinoDown, Source = unit.Id, Ax = unit.X, Ay = unit.Y });
             }
         }
@@ -469,6 +601,7 @@ namespace DinoWorlds.Sim
 
         int ChooseTarget(Unit unit)
         {
+            if (Rallying) return RallyTarget;
             var pref = unit.Stats.Pref;
             int best = -1; long bestD = long.MaxValue;
             for (int pass = 0; pass < 2 && best < 0; pass++)
@@ -546,12 +679,12 @@ namespace DinoWorlds.Sim
                         var h = Structures[hedge];
                         Events.Add(new SimEvent { Type = SimEventType.HedgePrick, Source = unit.Id, Target = hedge, Ax = unit.X, Ay = unit.Y, Bx = h.CenterX, By = h.CenterY });
                         DamageStructure(hedge, stats.Damage);
-                        DamageUnit(unit, Rules.HedgeThorns);
+                        DamageUnit(unit, Rules.HedgeThorns, hedge);
                     }
                     return;
                 }
                 int segLen = (nx != cx && ny != cy) ? 1414 : 1000;
-                unit.SegProg += stats.Speed;
+                unit.SegProg += Tick < RallyUntil ? stats.Speed * Rules.RallySpeedPct / 100 : stats.Speed;
                 if (unit.SegProg >= segLen)
                 {
                     unit.SegProg -= segLen;
@@ -609,6 +742,7 @@ namespace DinoWorlds.Sim
         {
             var h = new Fnv64();
             h.Add(Tick); h.Add((int)Outcome); h.Add(LastDamageTick);
+            h.Add(RallyTarget); h.Add(RallyUntil); h.Add(RallyReadyTick); h.Add(Inputs.Count);
             foreach (var u in Units)
             {
                 h.Add(u.Id); h.Add((int)u.Kind); h.Add(u.Level); h.Add(u.Hp); h.Add(u.X); h.Add(u.Y); h.Add(u.Tile);

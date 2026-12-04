@@ -84,6 +84,23 @@ namespace DinoWorlds.Tests
         }
 
         [Test]
+        public void NestsRaiseTheFlockCapUpToFourFullCraft()
+        {
+            var r = new Roost();
+            r.Grant(5000, 0);
+            for (int i = 0; i < Roost.MaxNests; i++)
+            {
+                int x, y;
+                Assert.IsTrue(r.FirstFree(BuildingKind.Nest, out x, out y));
+                Assert.AreEqual(SpendResult.Ok, r.TryBuild(BuildingKind.Nest, x, y));
+                Assert.AreEqual(12 + i + 1, r.PopulationCap);
+                Assert.AreEqual(12 + i + 1, r.MakeRoster().PopulationCap);
+            }
+            Assert.AreEqual(SpendResult.Ok, r.TryUpgrade(r.Find(BuildingKind.Hatchery).Id));
+            Assert.AreEqual(Rules.MaxCraft * Rules.CraftSpace, r.PopulationCap, "never more than four full craft can carry");
+        }
+
+        [Test]
         public void DinoLevelsCostBoneShardsAndNeedTheWorkshop()
         {
             var r = new Roost();

@@ -25,7 +25,46 @@ namespace DinoWorlds.Game
         static readonly Color Dim = new Color(0.05f, 0.07f, 0.15f, 0.62f);
         static readonly Color SoftWhite = new Color(0.86f, 0.89f, 0.97f);
 
-        float UiScale { get { return Mathf.Max(0.62f, Mathf.Min(Screen.height / 720f, Screen.width / 1280f)); } }
+        float _dpr = 1f, _dprAt = -9f;
+        int _touchDevice = -1;
+
+        /// <summary>A phone: touch hardware and a small screen in CSS pixels (QA M2: the UI was tiny on a phone).</summary>
+        bool PhoneLayout
+        {
+            get
+            {
+                if (_touchDevice < 0) _touchDevice = DW_IsTouchDevice();
+                if (!(_touchSeen || _touchDevice == 1 || Application.isMobilePlatform)) return false;
+                return Mathf.Min(Screen.width, Screen.height) / Dpr < 600f;
+            }
+        }
+
+        float Dpr
+        {
+            get
+            {
+                if (Time.unscaledTime - _dprAt > 1f) { _dprAt = Time.unscaledTime; _dpr = Mathf.Clamp(DW_DevicePixelRatio(), 1f, 4f); }
+                return _dpr;
+            }
+        }
+
+        /// <summary>Desktop: the 1280x720 design scaled to the window. Phone: sized in CSS pixels so a 390 px tall landscape
+        /// phone gets about 0.9 of the desktop layout per CSS pixel (buttons ~50 CSS px), not 0.5.</summary>
+        float UiScale
+        {
+            get
+            {
+                if (PhoneLayout)
+                {
+                    float d = Dpr, cssW = Screen.width / d, cssH = Screen.height / d;
+                    return d * Mathf.Clamp(Mathf.Min(cssH / 400f, cssW / 960f), 0.62f, 1.15f);
+                }
+                return Mathf.Max(0.62f, Mathf.Min(Screen.height / 720f, Screen.width / 1280f));
+            }
+        }
+
+        /// <summary>Little vertical room (a landscape phone): drop optional panels.</summary>
+        bool Compact { get { return Screen.height / UiScale < 560f; } }
 
         // ---- style cache (one GUIStyle per font/size/colour/anchor/wrap, built once per UI scale)
         struct StyleKey : IEquatable<StyleKey>
@@ -68,7 +107,8 @@ namespace DinoWorlds.Game
         int _plateFor = -2;
         readonly CachedInt _resultLoot = new CachedInt(v => "+" + v);
         readonly CachedInt _resultShards = new CachedInt(v => "+" + v);
-        string _resultWhy = "";
+        string _resultWhy = "", _resultTip = "", _resultNote = "";
+        int _noteFor = -1, _noteLost = -1;
         int _resultFor = -1;
 
         string Cost(int v, string unit)
@@ -222,6 +262,14 @@ namespace DinoWorlds.Game
         void Plate(string title, string sub)
         {
             float s = UiScale;
+            if (Compact)
+            {
+                // short screens: one line, so the isle's shore rings have room
+                var small = new Rect(14 * s, 10 * s, 300 * s, 42 * s);
+                Panel(small, _panel);
+                Label(new Rect(small.x + 14 * s, small.y, small.width, small.height), title, T(20, Gold));
+                return;
+            }
             var plate = new Rect(14 * s, 12 * s, 380 * s, 70 * s);
             Panel(plate, _panel);
             Label(new Rect(plate.x + 16 * s, plate.y + 4 * s, plate.width, 36 * s), title, T(24, Gold));
@@ -234,7 +282,7 @@ namespace DinoWorlds.Game
             float s = UiScale;
             var st = B(16, Ink, TextAnchor.MiddleCenter);
             float w = Mathf.Min(Screen.width - 40 * s, TextWidth(_toast, st) + 40 * s);
-            var r = new Rect(Screen.width * 0.5f - w * 0.5f, 92 * s, w, 40 * s);
+            var r = new Rect(Screen.width * 0.5f - w * 0.5f, (Compact ? 58 : 92) * s, w, 40 * s);
             var o = GUI.color; GUI.color = new Color(1, 1, 1, Mathf.Clamp01(_toastT * 2f));
             if (Repaint) { _pill.Draw(r, false, false, false, false); st.Draw(r, TempContent(_toast), false, false, false, false); }
             GUI.color = o;
@@ -246,7 +294,8 @@ namespace DinoWorlds.Game
         {
             EnsureStyles();
             if (Repaint) { _uiRectNow = 0; _btnCount = 0; }
-            switch (Game.Screen)
+            if (Portrait) DrawRotate();
+            else switch (Game.Screen)
             {
                 case GameScreen.Home: DrawHome(); break;
                 case GameScreen.Map: DrawHome(); DrawMap(); break;
@@ -274,7 +323,7 @@ namespace DinoWorlds.Game
                 var c = _btnRects[i].center;
                 Debug.Log("DW:UI " + _btnIds[i] + " " + (c.x / Screen.width).ToString("0.0000", CultureInfo.InvariantCulture) + " " + (c.y / Screen.height).ToString("0.0000", CultureInfo.InvariantCulture) + " " + (_btnOn[i] ? 1 : 0));
             }
-            Debug.Log("DW:UI-END " + Game.Screen + " " + _btnCount);
+            Debug.Log("DW:UI-END " + Game.Screen + " " + _btnCount + " scale=" + UiScale.ToString("0.00", CultureInfo.InvariantCulture) + " dpr=" + Dpr.ToString("0.##", CultureInfo.InvariantCulture) + " phone=" + (PhoneLayout ? 1 : 0) + " screen=" + Screen.width + "x" + Screen.height);
         }
 
         // ------------------------------------------------------------------ HOME
@@ -381,15 +430,25 @@ namespace DinoWorlds.Game
             switch (k) { case DinoKind.Velociraptor: return "RAPTOR"; case DinoKind.Ankylosaurus: return "ANKYLO"; case DinoKind.Dilophosaurus: return "DILO"; default: return "T. REX"; }
         }
 
+        static readonly string[] _nestText = new string[Rules.MaxCraft * Rules.CraftSpace + 1];
+        static string NestText(int cap)   // cached: OnGUI asks every frame
+        {
+            int max = Rules.MaxCraft * Rules.CraftSpace;
+            if (cap >= max) cap = max;
+            if (cap < 0) cap = 0;
+            return _nestText[cap] ?? (_nestText[cap] = cap >= max ? "+1 flock space. The flock is at its max (" + max + "): four full craft." : "+1 flock space for your raids (flock now " + cap + ", max " + max + ").");
+        }
+
         static string BuildingEffect(Roost r, Building b)
         {
             switch (b.Kind)
             {
                 case BuildingKind.RoostHeart: return "Your home. Nobody raids it: this is a PvE campaign.";
-                case BuildingKind.Hatchery: return b.Level == 1 ? "Flock space 12. Level 2 hatches Dilophosaurus (+2 space)." : b.Level == 2 ? "Flock space 14. Level 3 hatches Tyrannosaurus (+2 space)." : "Flock space 16. Every species hatched.";
+                case BuildingKind.Hatchery: return b.Level == 1 ? "Flock space +0 (Nests add 1 each). Level 2 hatches Dilophosaurus (+2 space)." : b.Level == 2 ? "Flock space +2. Level 3 hatches Tyrannosaurus (+2 space)." : "Flock space +4. Every species hatched.";
                 case BuildingKind.AmberPit: return b.Level < 3 ? "Stores more Amber (+1500 per level)." : "Amber storage maxed.";
                 case BuildingKind.Workshop: return b.Level == 1 ? "Trains dinos to level 2. Level 2 trains to level 3." : "Trains dinos up to level 3.";
-                default: return "Decoration. Makes the roost feel lived in.";
+                case BuildingKind.Nest: return NestText(r.PopulationCap);
+                default: return "";
             }
         }
 
@@ -425,10 +484,11 @@ namespace DinoWorlds.Game
             float s = UiScale;
             if (Repaint) { var o = GUI.color; GUI.color = Dim; _dimStyle.Draw(new Rect(0, 0, Screen.width, Screen.height), false, false, false, false); GUI.color = o; }
             Block(new Rect(0, 0, Screen.width, Screen.height));
-            Label(new Rect(0, 90 * s, Screen.width, 50 * s), "CHOOSE AN ISLE TO RAID", T(36, Gold, TextAnchor.MiddleCenter));
+            bool compact = Compact;
+            Label(new Rect(0, (compact ? 10 : 90) * s, Screen.width, 50 * s), "CHOOSE AN ISLE TO RAID", T(compact ? 30 : 36, Gold, TextAnchor.MiddleCenter));
             float cw = Mathf.Min(270 * s, (Screen.width - 60 * s) / 4f - 12 * s), ch = 330 * s;
             float total = 4 * cw + 3 * 14 * s;
-            float x0 = Screen.width * 0.5f - total * 0.5f, y0 = Screen.height * 0.5f - ch * 0.5f + 20 * s;
+            float x0 = Screen.width * 0.5f - total * 0.5f, y0 = Mathf.Max((compact ? 66 : 150) * s, Screen.height * 0.5f - ch * 0.5f + 20 * s);
             var roost = Game.Roost;
             for (int i = 0; i < IsleLayout.IsleCount; i++)
             {
@@ -474,7 +534,9 @@ namespace DinoWorlds.Game
                 Wallet(new Rect(Screen.width - 14 * s - 300 * s - 12 * s - 130 * s, 12 * s, 300 * s, 46 * s));
                 var home = new Rect(Screen.width - 14 * s - 130 * s, 12 * s, 130 * s, 46 * s);
                 // HOME clears the raid session: stop drawing this screen at once (agy M2 review)
-                if (Button("raid.home", home, _btnInk, "HOME", T(20, Color.white, TextAnchor.MiddleCenter)) && ReturnHome()) return;
+                bool armed = LeaveArmed;
+                if (Button("raid.home", home, armed ? _btnOrange : _btnInk, armed ? "SURE?" : "HOME", T(20, Color.white, TextAnchor.MiddleCenter)) && LeaveDeploy()) return;
+                DrawDeployHints(s);
                 DrawTray(s);
                 DrawCraftTags(s);
             }
@@ -491,19 +553,20 @@ namespace DinoWorlds.Game
         /// <summary>Re-centre button (touch has no C key) and the camera controls hint.</summary>
         void CameraHelp(float s)
         {
-            var r = new Rect(14 * s, 92 * s, 120 * s, 40 * s);
+            var r = Compact ? new Rect(14 * s + 300 * s + 10 * s, 10 * s, 120 * s, 42 * s) : new Rect(14 * s, 92 * s, 120 * s, 40 * s);
             if (Button("cam.reset", r, _btnInk, "RE-CENTRE", T(14, Color.white, TextAnchor.MiddleCenter))) ResetCamera();
-            Label(new Rect(14 * s, r.yMax + 4 * s, 420 * s, 20 * s), "Drag / WASD pan \u00b7 pinch / wheel zoom \u00b7 C re-centre", B(12, new Color(1, 1, 1, 0.8f)));
+            if (!Compact) Label(new Rect(14 * s, r.yMax + 4 * s, 420 * s, 20 * s), "Drag / WASD pan \u00b7 pinch / wheel zoom \u00b7 C re-centre", B(12, new Color(1, 1, 1, 0.8f)));
         }
 
         void DrawCraftTags(float s)
         {
-            // little "1", "2"... pills over placed craft so the selected one is obvious
+            // pills over placed craft carry the SHORE number (same as the ring badges, numbered in order along the beaches)
             for (int i = 0; i < Session.Plan.Crafts.Count; i++)
             {
-                var p = SlotScreenPoint(Session.Plan.Crafts[i].Slot);
-                var r = new Rect(p.x - 13 * s, p.y - 52 * s, 26 * s, 26 * s);
-                if (Button(i == 0 ? "raid.craft0" : i == 1 ? "raid.craft1" : i == 2 ? "raid.craft2" : "raid.craft3", r, i == Session.SelectedCraft ? _chip : _btnInk, CraftDigit(i), T(14, i == Session.SelectedCraft ? Ink : Color.white, TextAnchor.MiddleCenter)))
+                int slot = Session.Plan.Crafts[i].Slot;
+                var p = SlotScreenPoint(slot);
+                var r = new Rect(p.x - 15 * s, p.y - 56 * s, 30 * s, 30 * s);
+                if (Button(i == 0 ? "raid.craft0" : i == 1 ? "raid.craft1" : i == 2 ? "raid.craft2" : "raid.craft3", r, i == Session.SelectedCraft ? _chip : _btnInk, ShoreNumber(slot), T(15, i == Session.SelectedCraft ? Ink : Color.white, TextAnchor.MiddleCenter)))
                     Session.SelectCraft(i);
             }
         }
@@ -515,8 +578,52 @@ namespace DinoWorlds.Game
             return _isleLabels[i];
         }
 
-        static readonly string[] Digits = { "1", "2", "3", "4", "5" };
-        static string CraftDigit(int i) { return Digits[Mathf.Clamp(i, 0, 4)]; }
+        static readonly string[] ShoreNumbers = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20" };
+        static string ShoreNumber(int slot) { return ShoreNumbers[Mathf.Clamp(slot, 0, ShoreNumbers.Length - 1)]; }
+
+        // ------------------------------------------------------------------ deploy hints (M3 goal 2)
+
+        static readonly string[] GradeText = { "GOOD", "FAIR", "RISKY" };
+        readonly Dictionary<int, string> _defLabels = new Dictionary<int, string>();
+
+        static string ShortThreat(StructureKind k)
+        {
+            var d = Rules.Defense(k);
+            string r = (d.Range / 1000f).ToString("0.#", CultureInfo.InvariantCulture);
+            switch (k)
+            {
+                case StructureKind.PeckTower: return "PECK " + r + " \u00b7 1 at a time";
+                case StructureKind.FanSpitter: return "FAN " + r + " \u00b7 splash";
+                case StructureKind.BoulderNest: return "BOULDER " + (d.MinRange / 1000f).ToString("0.#", CultureInfo.InvariantCulture) + "-" + r + " \u00b7 big hits";
+                default: return "";
+            }
+        }
+
+        void DrawDeployHints(float s)
+        {
+            var isle = Session.Isle;
+            var grades = Insight.AllSlots(isle);
+            // shore badges: number + measured grade colour on every open ring
+            for (int i = 0; i < grades.Length; i++)
+            {
+                if (Session.Plan.CraftAt(i) >= 0) continue;
+                var p = SlotScreenPoint(i);
+                var r = new Rect(p.x - 13 * s, p.y - 44 * s, 26 * s, 24 * s);
+                if (Repaint) { Tinted(r, _chip, Toy.LandingColor(grades[i].Rating)); T(14, Ink, TextAnchor.MiddleCenter).Draw(r, TempContent(ShoreNumber(i)), false, false, false, false); }
+            }
+            // defense tags: kind + range in tiles (the dashed rings show the reach)
+            foreach (var d in isle.Structures)
+            {
+                if (!Rules.IsDefense(d.Kind)) continue;
+                string t;
+                if (!_defLabels.TryGetValue((int)d.Kind, out t)) { t = ShortThreat(d.Kind); _defLabels[(int)d.Kind] = t; }
+                var p = GuiPoint(Toy.World(d.X * 1000 + d.Size * 500, d.Y * 1000 + d.Size * 500, 2.2f));
+                var st = B(12, Color.white, TextAnchor.MiddleCenter);
+                float w = TextWidth(t, st) + 14 * s;
+                var r = new Rect(p.x - w * 0.5f, p.y - 11 * s, w, 22 * s);
+                if (Repaint) { Tinted(r, _chip, d.Kind == StructureKind.FanSpitter ? Toy.RangeFan * 0.8f : d.Kind == StructureKind.BoulderNest ? Toy.RangeBoulder * 0.8f : Toy.Coral); st.Draw(r, TempContent(t), false, false, false, false); }
+            }
+        }
 
         void DrawTray(float s)
         {
@@ -524,7 +631,7 @@ namespace DinoWorlds.Game
             float cardW = 128 * s, startW = 200 * s;
             float total = 4 * (cardW + 10 * s) + startW + 40 * s;
             float x = Mathf.Max(8 * s, Screen.width * 0.5f - total * 0.5f);
-            var tray = new Rect(x, Screen.height - trayH - 30 * s, total, trayH);
+            var tray = new Rect(x, Screen.height - trayH - (Compact ? 8 : 30) * s, total, trayH);
             Panel(tray, _panel);
             var plan = Session.Plan;
             int sel = Session.SelectedCraft;
@@ -536,6 +643,21 @@ namespace DinoWorlds.Game
             bool hasSel = sel >= 0 && sel < plan.Crafts.Count;
             var pull = new Rect(infoR.xMax + 8 * s, infoR.y, 150 * s, infoR.height);
             if (Button("raid.pull", pull, hasSel ? _btnInk : _btnGrey, "REMOVE CRAFT", T(13, Color.white, TextAnchor.MiddleCenter), hasSel) && hasSel) RemoveCraft();
+            // landing legend (draw only: never blocks a tap on a ring)
+            var lg = new Rect(pull.xMax + 8 * s, infoR.y, tray.xMax - pull.xMax - 8 * s, infoR.height);
+            if (Repaint && lg.width > 200 * s)
+            {
+                _pill.Draw(lg, false, false, false, false);
+                float gx = lg.x + 10 * s;
+                T(12, Ink).Draw(new Rect(gx, lg.y, 90 * s, lg.height), TempContent("LANDINGS"), false, false, false, false);
+                gx += 78 * s;
+                for (int g = 0; g < 3; g++)
+                {
+                    Tinted(new Rect(gx, lg.center.y - 7 * s, 14 * s, 14 * s), _chip, Toy.LandingColor((Insight.Landing)g));
+                    B(12, Ink).Draw(new Rect(gx + 17 * s, lg.y, 60 * s, lg.height), TempContent(GradeText[g]), false, false, false, false);
+                    gx += (g == 2 ? 0 : 66) * s;
+                }
+            }
             for (int k = 0; k < Rules.SpeciesCount; k++)
                 RaidCard(new Rect(tray.x + 14 * s + k * (cardW + 10 * s), tray.y + 12 * s, cardW, trayH - 24 * s), (DinoKind)k, s);
             var start = new Rect(tray.xMax - startW - 14 * s, tray.y + 16 * s, startW, trayH - 32 * s);
@@ -580,7 +702,7 @@ namespace DinoWorlds.Game
             if (Button(SubIds[k], new Rect(r.x + 6 * s, r.yMax - 32 * s, 34 * s, 26 * s), _btnInk, "-", plus)) RemoveKind(kind);
             if (Button(AddIds[k], new Rect(r.xMax - 40 * s, r.yMax - 32 * s, 34 * s, 26 * s), _btnInk, "+", plus)) AddDino(kind);
             if (_hoverValid && r.Contains(_hoverGui)) _focusKind = kind;
-            if (_focusKind == kind)
+            if (_focusKind == kind && !Compact)   // short screens: the tip would cover the shore rings
             {
                 string blurb = TipText(kind);
                 var st = B(14, Ink, TextAnchor.MiddleCenter);
@@ -594,8 +716,18 @@ namespace DinoWorlds.Game
         {
             var clock = new Rect(Screen.width - 14 * s - 140 * s, 12 * s, 140 * s, 46 * s);
             Panel(clock, _panel);
-            int left = Mathf.Max(0, Rules.MaxRaidTicks - b.Tick) / Rules.TickHz;
-            Label(clock, _clockText.Get(left), T(26, Color.white, TextAnchor.MiddleCenter));
+            if (Session.Phase == RaidPhase.Result)
+            {
+                // QA M2 note 3: the result shows the raid's elapsed time, not what was left
+                Label(new Rect(clock.x + 10 * s, clock.y, clock.width, clock.height), "TIME", B(12, Gold));
+                Label(new Rect(clock.x + 14 * s, clock.y, clock.width - 14 * s, clock.height), _elapsedText.Get(b.Tick / Rules.TickHz), T(24, Color.white, TextAnchor.MiddleCenter));
+            }
+            else
+            {
+                // round up so 0:00 is shown only when the clock has really run out (QA M2 note 3)
+                int left = (Mathf.Max(0, Rules.MaxRaidTicks - b.Tick) + Rules.TickHz - 1) / Rules.TickHz;
+                Label(clock, _clockText.Get(left), T(26, left <= 15 ? Toy.Coral : Color.white, TextAnchor.MiddleCenter));
+            }
             var dinos = new Rect(clock.x - 10 * s - 170 * s, 12 * s, 170 * s, 46 * s);
             Panel(dinos, _panel);
             Label(dinos, _dinosText.Get(b.DinosAlive, b.Units.Count), T(19, Toy.BarGood, TextAnchor.MiddleCenter));
@@ -606,6 +738,7 @@ namespace DinoWorlds.Game
                 var speed = new Rect(pause.xMax + 12 * s, pause.y, 64 * s, 46 * s);
                 if (Button("raid.speed", speed, SpectateSpeed == 2 ? _btnOrange : _btnInk, SpectateSpeed == 2 ? "x2" : "x1", T(20, Color.white, TextAnchor.MiddleCenter))) ToggleSpectateSpeed();
             }
+            if (Session.Phase == RaidPhase.Battle) DrawRallyHud(s, b);
             var r = new Rect(Screen.width * 0.5f - 260 * s, Screen.height - 74 * s, 520 * s, 60 * s);
             Panel(r, _panel);
             Label(new Rect(r.x + 16 * s, r.y + 4 * s, 260 * s, 24 * s), "ROOST HEART", T(17, Orange));
@@ -619,20 +752,81 @@ namespace DinoWorlds.Game
             }
         }
 
+        readonly CachedInt _elapsedText = new CachedInt(v => (v / 60) + ":" + (v % 60).ToString("00"));
+        readonly CachedInt _rallyText = new CachedInt(v => "RALLY IN " + v + " s");
+
+        /// <summary>Rally status above the Heart bar, and a pulsing marker on the rally target.</summary>
+        void DrawRallyHud(float s, Battle b)
+        {
+            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6f);
+            var r = new Rect(Screen.width * 0.5f - 170 * s, Screen.height - 74 * s - 48 * s, 340 * s, 40 * s);
+            if (b.Replaying) { Panel(r, _panel); Label(r, "REPLAY", T(18, SoftWhite, TextAnchor.MiddleCenter)); return; }
+            if (b.Rallying)
+            {
+                Panel(r, _btnOrange);
+                Label(r, "RALLY!  THE FLOCK CHARGES", T(19, Color.white, TextAnchor.MiddleCenter));
+                var t = b.Structures[b.RallyTarget];
+                var p = GuiPoint(Toy.World(t.CenterX, t.CenterY, 2.6f));
+                var m = new Rect(p.x - 34 * s, p.y - 16 * s - pulse * 6 * s, 68 * s, 28 * s);
+                if (Repaint) { _chip.Draw(m, false, false, false, false); T(15, Ink, TextAnchor.MiddleCenter).Draw(m, TempContent("RALLY"), false, false, false, false); }
+            }
+            else if (b.RallyReady)
+            {
+                var o = GUI.color;
+                if (Repaint) GUI.color = new Color(1, 1, 1, 0.75f + 0.25f * pulse);
+                Panel(r, _btnGreen);
+                Label(r, _touchSeen ? "RALLY READY \u00b7 tap a target" : "RALLY READY \u00b7 click a target (E: Heart)", T(17, Color.white, TextAnchor.MiddleCenter));
+                GUI.color = o;
+                if (!_rallyHinted)
+                {
+                    _rallyHinted = true;
+                    Toast(_touchSeen ? "RALLY is ready: tap a defense or the Roost Heart and the whole flock charges it." : "RALLY is ready: click a defense or the Roost Heart (E = Heart) and the whole flock charges it.");
+                    if (QaMode) Debug.Log("DW:RALLY-READY tick=" + b.Tick);
+                }
+            }
+            else
+            {
+                Panel(r, _panel);
+                int left = (b.RallyCooldownLeft + Rules.TickHz - 1) / Rules.TickHz;
+                Label(r, _rallyText.Get(left), T(17, SoftWhite, TextAnchor.MiddleCenter));
+            }
+        }
+
+        /// <summary>A phone held upright: the layout needs landscape, so ask to turn it (battles pause, see Update).</summary>
+        bool Portrait { get { return PhoneLayout && Screen.height > Screen.width; } }
+
+        void DrawRotate()
+        {
+            var all = new Rect(0, 0, Screen.width, Screen.height);
+            Block(all);   // every tap lands on this overlay, none reach the world
+            if (Repaint) { var o = GUI.color; GUI.color = Dim; _dimStyle.Draw(all, false, false, false, false); GUI.color = o; }
+            float s = UiScale, w = Screen.width - 32f * Dpr;
+            var r = new Rect(16f * Dpr, Screen.height * 0.5f - 120 * s, w, 240 * s);
+            Panel(r, _panel);
+            Label(new Rect(r.x, r.y + 20 * s, r.width, 90 * s), "TURN YOUR PHONE\nSIDEWAYS", T(34, Gold, TextAnchor.MiddleCenter));
+            Label(new Rect(r.x + 16 * s, r.y + 120 * s, r.width - 32 * s, 100 * s), "Dino Worlds plays in landscape. A raid pauses until you turn back.", B(17, Color.white, TextAnchor.MiddleCenter, true));
+        }
+
         void DrawPause(float s)
         {
             if (Repaint) { var o = GUI.color; GUI.color = Dim; _dimStyle.Draw(new Rect(0, 0, Screen.width, Screen.height), false, false, false, false); GUI.color = o; }
             var r = new Rect(Screen.width * 0.5f - 230 * s, Screen.height * 0.5f - 110 * s, 460 * s, 220 * s);
             Panel(r, _panel);
             Label(new Rect(r.x, r.y + 16 * s, r.width, 60 * s), "PAUSED", T(52, Gold, TextAnchor.MiddleCenter));
-            Label(new Rect(r.x + 20 * s, r.y + 80 * s, r.width - 40 * s, 40 * s), "The flock waits. No orders mid-raid: it's all in the plan.", B(15, Color.white, TextAnchor.MiddleCenter, true));
+            Label(new Rect(r.x + 20 * s, r.y + 80 * s, r.width - 40 * s, 40 * s), "The flock waits. Your Rally Call keeps its cooldown.", B(15, Color.white, TextAnchor.MiddleCenter, true));
             var btn = new Rect(r.center.x - 120 * s, r.yMax - 76 * s, 240 * s, 56 * s);
             if (Button("pause.resume", btn, _btnOrange, "RESUME  (P)", T(24, Color.white, TextAnchor.MiddleCenter))) TogglePause();
         }
 
+        string NextIsleText()
+        {
+            int n = Game.IsleId + 1;
+            return n < IsleLayout.IsleCount ? IsleLayout.InfoOf(n).Name + " is open." : "every isle is cleared. Try a smaller flock!";
+        }
+
         void DrawResult(float s, Battle b)
         {
-            float w = 580 * s, h = 330 * s;
+            float w = 620 * s, h = 380 * s;
             var r = new Rect(Screen.width * 0.5f - w * 0.5f, Screen.height * 0.5f - h * 0.5f, w, h);
             Panel(r, _panel);
             bool win = b.Outcome == Outcome.Win;
@@ -641,18 +835,28 @@ namespace DinoWorlds.Game
             {
                 _resultFor = Session.Attempts;
                 int secs = b.Tick / Rules.TickHz;
-                string why = win ? "The Roost Heart is smashed." : b.Outcome == Outcome.LoseTimeUp ? "Time ran out before the Roost Heart fell." : b.Outcome == Outcome.LoseStalled ? "The flock stopped making progress." : "Every dino in the flock was knocked out.";
+                var rep = Insight.Explain(b);
+                string why = win ? "The Roost Heart is smashed!" : rep.Reason;
+                _resultTip = win ? (b.Inputs.Count > 0 ? "Rallies used: " + b.Inputs.Count + ". Next isle: " + NextIsleText() : "Next isle: " + NextIsleText()) : "TIP: " + rep.Tip;
                 _resultWhy = why + "\nRaid time " + (secs / 60) + ":" + (secs % 60).ToString("00") + "   \u00b7   Defenses down " + b.DefensesDestroyed + "   \u00b7   Dinos left " + b.DinosAlive;
             }
-            Label(new Rect(r.x + 20 * s, r.y + 88 * s, w - 40 * s, 56 * s), _resultWhy, B(16, Color.white, TextAnchor.UpperCenter, true));
+            Label(new Rect(r.x + 20 * s, r.y + 84 * s, w - 40 * s, 52 * s), _resultWhy, B(16, Color.white, TextAnchor.UpperCenter, true));
+            var tipR = new Rect(r.x + 24 * s, r.y + 138 * s, w - 48 * s, 46 * s);
+            if (Repaint) { Tinted(tipR, _chip, win ? new Color(0.30f, 0.70f, 0.28f) : Gold); B(14, Ink, TextAnchor.MiddleCenter, true).Draw(new Rect(tipR.x + 8 * s, tipR.y, tipR.width - 16 * s, tipR.height), TempContent(_resultTip), false, false, false, false); }
             var loot = Game.LastReward;
-            float ic = 34 * s, ly = r.y + 156 * s;
+            float ic = 34 * s, ly = r.y + 196 * s;
             Icon(new Rect(r.x + w * 0.5f - 170 * s, ly, ic, ic), Art.IconAmber, Gold);
             Label(new Rect(r.x + w * 0.5f - 170 * s + ic + 8 * s, ly, 120 * s, ic), _resultLoot.Get(loot.Amber), T(26, Gold));
             Icon(new Rect(r.x + w * 0.5f + 20 * s, ly, ic, ic), Art.IconShards, SoftWhite);
             Label(new Rect(r.x + w * 0.5f + 20 * s + ic + 8 * s, ly, 120 * s, ic), _resultShards.Get(loot.Shards), T(26, SoftWhite));
-            string note = loot.FirstClear ? "FIRST CLEAR BONUS +50%!" : loot.AmberLostToCap > 0 ? "Amber storage full: build or upgrade an Amber Pit." : win ? "Loot added to your roost." : "Consolation Bone Shards. Try another beach or flock.";
-            Label(new Rect(r.x, ly + ic + 6 * s, w, 24 * s), note, B(14, loot.FirstClear ? Mint : SoftWhite, TextAnchor.MiddleCenter));
+            if (_noteFor != Session.Attempts || _noteLost != loot.AmberLostToCap)
+            {
+                // QA M2 note 6: a first clear no longer hides the storage-full warning
+                _noteFor = Session.Attempts; _noteLost = loot.AmberLostToCap;
+                _resultNote = loot.FirstClear && loot.AmberLostToCap > 0 ? "FIRST CLEAR +50%!  But Amber storage is full: " + loot.AmberLostToCap + " lost. Upgrade the Amber Pit."
+                            : loot.FirstClear ? "FIRST CLEAR BONUS +50%!" : loot.AmberLostToCap > 0 ? "Amber storage full: " + loot.AmberLostToCap + " lost. Build or upgrade an Amber Pit." : win ? "Loot added to your roost." : "Consolation Bone Shards.";
+            }
+            Label(new Rect(r.x, ly + ic + 6 * s, w, 24 * s), _resultNote, B(14, loot.FirstClear && loot.AmberLostToCap == 0 ? Mint : loot.AmberLostToCap > 0 ? Gold : SoftWhite, TextAnchor.MiddleCenter));
             bool ready = _gate.Ready(Time.unscaledTime);
             var retry = new Rect(r.x + w * 0.5f - 250 * s, r.yMax - 76 * s, 240 * s, 58 * s);
             if (Button("result.retry", retry, ready ? _btnOrange : _btnGrey, "RETRY  (R)", T(24, Color.white, TextAnchor.MiddleCenter), ready) && ready) Retry();

@@ -51,7 +51,17 @@ namespace DinoWorlds.Game
             float scroll = Input.mouseScrollDelta.y;
             if (Mathf.Abs(scroll) > 0.01f) Distance *= Mathf.Pow(0.9f, Mathf.Sign(scroll) * Mathf.Min(3f, Mathf.Abs(scroll)));
             Apply();
+            if (_shake > 0f)
+            {
+                _shake = Mathf.Max(0f, _shake - dt * 2.2f);
+                float t = Time.unscaledTime * 31f, a = _shake * _shake * 0.6f;
+                transform.position += new Vector3(Mathf.PerlinNoise(t, 0.3f) - 0.5f, 0, Mathf.PerlinNoise(0.7f, t) - 0.5f) * a;
+            }
         }
+
+        float _shake;
+        /// <summary>Cosmetic camera kick (0..1); view only, never touches the sim.</summary>
+        public void Shake(float amount) { _shake = Mathf.Min(1.2f, Mathf.Max(_shake, amount)); }
 
         /// <summary>Drag the world with the pointer: screen delta in pixels (y up, Unity screen space).</summary>
         public void PanPixels(Vector3 d)

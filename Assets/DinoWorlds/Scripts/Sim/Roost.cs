@@ -114,7 +114,8 @@ namespace DinoWorlds.Sim
         public int AmberCap { get { return 1000 + 1500 * AmberPitLevel; } }
 
         /// <summary>Flock space per raid: 12 / 14 / 16 by Hatchery level.</summary>
-        public int PopulationCap { get { return Rules.StarterPopulationCap + 2 * (Math.Max(1, HatcheryLevel) - 1); } }
+        /// <summary>Hatchery levels add 2 each and every Nest adds 1, up to what four full landing craft can carry (16).</summary>
+        public int PopulationCap { get { return Math.Min(Rules.MaxCraft * Rules.CraftSpace, Rules.StarterPopulationCap + 2 * (Math.Max(1, HatcheryLevel) - 1) + CountOf(BuildingKind.Nest)); } }
 
         /// <summary>Velociraptor and Ankylosaurus from the start; Dilophosaurus hatches at Hatchery 2, Tyrannosaurus at 3.</summary>
         public static int HatcheryLevelFor(DinoKind k)
@@ -275,6 +276,7 @@ namespace DinoWorlds.Sim
         /// </summary>
         public void QaMatch(Roster r)
         {
+            Buildings.RemoveAll(b => b.Kind == BuildingKind.Nest);   // nests add flock space: the roster's cap comes from the Hatchery alone
             int hatch = Math.Max(1, (r.PopulationCap - Rules.StarterPopulationCap) / 2 + 1);
             int top = 1;
             for (int i = 0; i < Rules.SpeciesCount; i++)
@@ -338,9 +340,9 @@ namespace DinoWorlds.Sim
             return true;
         }
 
-        public bool StartBattle()
+        public bool StartBattle(IList<BattleInput> replay = null)
         {
-            if (Screen != GameScreen.Raid || !Raid.Start()) return false;
+            if (Screen != GameScreen.Raid || !(replay != null ? Raid.StartReplay(replay) : Raid.Start())) return false;
             _plans[IsleId] = Raid.Plan.Clone();
             RewardApplied = false;
             return true;

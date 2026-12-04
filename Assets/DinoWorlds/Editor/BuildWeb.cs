@@ -18,7 +18,8 @@ namespace DinoWorlds.EditorTools
         public const string MaterialPath = "Assets/DinoWorlds/Materials/ToyBase.mat";
         const string Art = "Assets/DinoWorlds/Art/";
         const string Audio = "Assets/DinoWorlds/Audio/";
-        public const string DefaultOut = "/workspace/dino-worlds-reboot-build/webgl-m2";
+        public const string DefaultOut = "/workspace/dino-worlds-reboot-build/webgl-m3";
+        public const string DefaultQaOut = "/workspace/dino-worlds-reboot-build/webgl-m3-qa";
 
         [MenuItem("Dino Worlds/Regenerate Main Scene")]
         public static void GenerateScene()
@@ -148,8 +149,10 @@ namespace DinoWorlds.EditorTools
                 PlayerSettings.WebGL.dataCaching = false;
                 PlayerSettings.WebGL.exceptionSupport = WebGLExceptionSupport.ExplicitlyThrownExceptionsOnly;
                 PlayerSettings.SplashScreen.show = false;
+                // DW_BUILD_QA=1 builds the QA build (scripting define DW_QA: the ?qa hooks). The shipped build never has them.
+                bool qa = Environment.GetEnvironmentVariable("DW_BUILD_QA") == "1";
                 string outDir = Environment.GetEnvironmentVariable("DW_BUILD_OUT");
-                if (string.IsNullOrEmpty(outDir)) outDir = DefaultOut;
+                if (string.IsNullOrEmpty(outDir)) outDir = qa ? DefaultQaOut : DefaultOut;
                 Directory.CreateDirectory(outDir);
                 var opts = new BuildPlayerOptions
                 {
@@ -157,9 +160,10 @@ namespace DinoWorlds.EditorTools
                     locationPathName = outDir,
                     target = BuildTarget.WebGL,
                     options = BuildOptions.None,
+                    extraScriptingDefines = qa ? new[] { "DW_QA" } : new string[0],
                 };
                 var report = BuildPipeline.BuildPlayer(opts);
-                Debug.Log("DW: build result " + report.summary.result + " size=" + report.summary.totalSize + " errors=" + report.summary.totalErrors + " -> " + outDir);
+                Debug.Log("DW: build " + (qa ? "QA (DW_QA)" : "shipped") + " result " + report.summary.result + " size=" + report.summary.totalSize + " errors=" + report.summary.totalErrors + " -> " + outDir);
                 EditorApplication.Exit(report.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
             }
             catch (Exception e)
