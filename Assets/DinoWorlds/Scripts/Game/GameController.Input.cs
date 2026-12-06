@@ -229,7 +229,7 @@ namespace DinoWorlds.Game
             if (Game.Screen != GameScreen.Raid || Session.Phase != RaidPhase.Deploy) return false;
             var p = GroundPoint(screen);
             int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.z);
-            int slot = NearestSlot(p, SlotTapRadius);
+            int slot = NearestSlot(p, SlotTapWorldRadius());
             if (slot < 0)
             {
                 if (Session.Isle.InBounds(x, y) && Session.Isle.At(x, y) != TileKind.Water) Toast("Landing craft can only beach on the glowing shore rings.");
@@ -250,6 +250,13 @@ namespace DinoWorlds.Game
                 Toast("Shore " + Session.Isle.ShoreNumber(slot) + ": " + (t.Rating == Insight.Landing.Good ? "GOOD" : t.Rating == Insight.Landing.Fair ? "FAIR" : "RISKY") + " landing" + (t.Total > 0 ? ", near " + Insight.DescribeCover(t.Peck, t.Fan, t.Boulder) : "") + ". Add dinos (keys 1-4).");
             }
             return true;
+        }
+
+        /// <summary>0.9 tile, or about 14 UI px when the view is zoomed far out (phones), capped so neighbouring rings never overlap.</summary>
+        float SlotTapWorldRadius()
+        {
+            float worldPerPx = 2f * _rig.Distance * Mathf.Tan(_cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(1, Screen.height);
+            return Mathf.Clamp(14f * UiScale * worldPerPx, SlotTapRadius, 1.4f);
         }
 
         int NearestSlot(Vector3 p, float maxDist)

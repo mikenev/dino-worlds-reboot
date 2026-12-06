@@ -179,7 +179,7 @@ namespace DinoWorlds.Game
             z = z < b.MinZ ? b.MinZ : z > b.MaxZ ? b.MaxZ : z;
         }
 
-        public const float MinDistance = 16f, MaxDistance = 46f;
+        public const float MinDistance = 16f, MaxDistance = 74f;   // M4: a phone-sized deploy view needs to zoom out far enough to fit every shore ring above the tray
         public static float ClampDistance(float d) { return d < MinDistance ? MinDistance : d > MaxDistance ? MaxDistance : d; }
     }
 }
