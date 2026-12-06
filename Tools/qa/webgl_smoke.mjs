@@ -1,6 +1,8 @@
-// M3 WebGL smoke test: the shipped build ignores ?qa; on the QA build (DW_QA): desktop flow with deploy hints, a mid-battle
+// M3/M4 WebGL smoke test: the shipped build ignores ?qa; on the QA build (DW_QA): desktop flow with deploy hints, a mid-battle
 // Rally that replays to the same hash, readable loss reasons, real-clock touch taps, a phone-sized layout, and per-isle
-// determinism against the pure sim's hashes.
+// determinism against the pure sim's hashes. M4: refused sea / guarded-Heart rallies keep the cooldown, every ring sits above
+// the deploy info row and south-shore badges take clicks (desktop + phone), beach-order numbers, a red ring on every isle,
+// the train-card lock text, and no leftover "Leave this raid?" toast at home.
 // Usage: NODE_PATH=<dir with puppeteer-core> node Tools/qa/webgl_smoke.mjs [qaBaseUrl] [shotDir]   (SHIP=<shipped build url>)
 // Needs Chrome at /usr/bin/google-chrome (override with CHROME). Exits non-zero on any failure.
 import { createRequire } from 'module';
@@ -14,11 +16,11 @@ const HOLD = 350;
 const TAP_HOLD = +(process.env.TAP_HOLD || 300); // M2 dropped presses >= 250 ms on slow frames; M3 taps use the browser clock // ms each key/tap is held so Unity's frame loop always sees it
 // Expected results from the engine-free sim (EditMode Presets tests use the same table).
 const EXPECT = [
-  { isle: 0, preset: 'strong', outcome: 'Win', hash: '5ddb15e2838c28a6' },
-  { isle: 1, preset: 'strong', outcome: 'Win', hash: '0b03053c29d99c45' },
-  { isle: 2, preset: 'strong', outcome: 'Win', hash: '869e07a902ee5924' },
-  { isle: 3, preset: 'strong', outcome: 'Win', hash: '086fad863f83d1a1' },
-  { isle: 0, preset: 'short', outcome: 'LoseTimeUp', hash: 'ff46a70bfa1fbc9a' },
+  { isle: 0, preset: 'strong', outcome: 'Win', hash: 'c64134a42b76203c' },
+  { isle: 1, preset: 'strong', outcome: 'Win', hash: 'e4bb977f87bd939b' },
+  { isle: 2, preset: 'strong', outcome: 'Win', hash: 'e9b9b8abade5018e' },
+  { isle: 3, preset: 'strong', outcome: 'Win', hash: 'ef5b4615dd7a36f3' },
+  { isle: 0, preset: 'short', outcome: 'LoseTimeUp', hash: 'c92c2cc5870f91d8' },
   { isle: 3, preset: 'weak', outcome: 'Lose' },
 ];
 const STRONG0 = 'slot0:AVV slot1:AVV slot2:AVV';
@@ -75,7 +77,7 @@ async function canvas(ctx) {
 }
 async function shot(ctx, name) {
   const b = await canvas(ctx);
-  await ctx.page.screenshot({ path: `${SHOTS}/m3-${name}.png`, clip: { x: b.x, y: b.y, width: b.w, height: b.h } });
+  await ctx.page.screenshot({ path: `${SHOTS}/${process.env.SHOT_PREFIX || 'm4-'}${name}.png`, clip: { x: b.x, y: b.y, width: b.w, height: b.h } });
 }
 async function key(ctx, k) { await ctx.page.keyboard.down(k); await sleep(HOLD); await ctx.page.keyboard.up(k); await sleep(150); }
 async function point(ctx, fx, fy) { const b = await canvas(ctx); return { x: b.x + fx * b.w, y: b.y + fy * b.h }; }
@@ -119,6 +121,60 @@ async function button(ctx, id, how = 'click') {
 }
 async function waitFor(fn, ms) { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = fn(); if (v) return v; await sleep(150); } return null; }
 function slots(ctx, from) { const m = new Map(); for (let i = from; i < ctx.logs.length; i++) { const s = /^DW:SLOT (\d+) ([\d.]+) ([\d.]+)/.exec(ctx.logs[i]); if (s) m.set(+s[1], [+s[2], +s[3]]); } return m; }
+// DW:SLOT i fx fy n=<shore#> grade=<G|F|R> low=<ring bottom fy> info=<info row top fy>
+function slotInfo(ctx, from) {
+  const m = new Map();
+  for (let i = from; i < ctx.logs.length; i++) {
+    const s = /^DW:SLOT (\d+) ([\d.]+) ([\d.]+) n=(\d+) grade=(\w) low=([\d.]+) info=([\d.]+)/.exec(ctx.logs[i]);
+    if (s) m.set(+s[1], { fx: +s[2], fy: +s[3], n: +s[4], grade: s[5], low: +s[6], info: +s[7] });
+  }
+  return m;
+}
+// M4 deploy checks: every ring clears the info row; numbers 1..N run anticlockwise round the isle (screen: north is up)
+function checkRings(ctx, from, name) {
+  const si = slotInfo(ctx, from);
+  const low = [...si.entries()].filter(([, v]) => v.low >= v.info);
+  check(`${name}: every shore ring sits above the deploy info row`, si.size > 0 && low.length === 0, low.length ? low.map(([k, v]) => `slot${k} low=${v.low} info=${v.info}`).join(' ') : `${si.size} rings`);
+  const byN = [...si.values()].sort((a, b) => a.n - b.n);
+  const cx = byN.reduce((t, v) => t + v.fx, 0) / byN.length, cy = byN.reduce((t, v) => t + v.fy, 0) / byN.length;
+  const ang = byN.map((v) => Math.atan2(-(v.fy - cy), v.fx - cx));
+  let ok = byN.every((v, i) => v.n === i + 1), total = 0;
+  for (let i = 1; i < ang.length; i++) { let d = ang[i] - ang[i - 1]; while (d < -Math.PI) d += 2 * Math.PI; while (d > Math.PI) d -= 2 * Math.PI; if (d <= 0) ok = false; total += d; }
+  check(`${name}: shore numbers run 1..${byN.length} anticlockwise along the beaches`, ok && total < 2 * Math.PI, byN.map((v) => `${v.n}@${Math.round(ang[byN.indexOf(v)] * 57.3)}`).join(' '));
+  return si;
+}
+// Rally: a sea tap and a tap on the guarded Heart are refused and keep the cooldown, then a tap on a defense rallies
+async function rallyM4(ctx, how, from, name) {
+  const ready = await waitLog(ctx, /^DW:RALLY-READY/, 120000, from);
+  const press = (fx, fy) => (how === 'tap' ? tap(ctx, fx, fy) : click(ctx, fx, fy));
+  const sea = /^DW:SEA ([\d.]+) ([\d.]+)/.exec(ctx.logs.slice(from).find((l) => /^DW:SEA /.test(l)) || '');
+  const heart = /^DW:HEART ([\d.]+) ([\d.]+)/.exec(ctx.logs.slice(from).find((l) => /^DW:HEART /.test(l)) || '');
+  const defs = ctx.logs.slice(from).map((l) => /^DW:DEF (\d+) (\w+) ([\d.]+) ([\d.]+)/.exec(l)).filter(Boolean);
+  if (sea) {
+    const k = ctx.logs.length;
+    let ref = null;
+    for (let i = 0; i < 3 && !ref; i++) { await press(+sea[1], +sea[2]); ref = await waitLog(ctx, /^DW:RALLY-REFUSED/, 3000, k); }
+    check(`${name}: a sea tap is refused (OffLand) and does not rally`, /RALLY-REFUSED OffLand/.test(ref || '') && !ctx.logs.slice(k).some((l) => /^DW:RALLY tick=/.test(l)), ref || 'no refusal');
+  } else check(`${name}: open sea on screen`, false, 'no DW:SEA');
+  if (heart) {
+    const k = ctx.logs.length;
+    let ref = null;
+    for (let i = 0; i < 3 && !ref; i++) { await press(+heart[1], +heart[2]); ref = await waitLog(ctx, /^DW:RALLY-REFUSED|^DW:RALLY tick=/, 3000, k); }
+    check(`${name}: the guarded Heart refuses a rally and keeps it ready`, /RALLY-REFUSED HeartGuarded/.test(ref || ''), ref || 'no refusal');
+  }
+  for (const d of defs) {
+    for (let i = 0; i < 3; i++) {
+      const k = ctx.logs.length;
+      await press(+d[3], +d[4]);
+      const r = await waitLog(ctx, /^DW:RALLY tick=|^DW:RALLY-REFUSED/, 3000, k);
+      if (r && /^DW:RALLY tick=/.test(r)) { check(`${name}: a tap on a defense rallies (cooldown was kept)`, true, r); return r; }
+      if (r && /NotReady/.test(r)) break;
+    }
+  }
+  console.log('  rally debug: ' + ctx.logs.slice(from).filter((l) => /^DW:(RALLY|HEART|DEF|SEA|TAP)/.test(l)).slice(-16).join(' || '));
+  check(`${name}: a tap on a defense rallies (cooldown was kept)`, false, ready ? 'ready, but no rally' : 'never ready');
+  return null;
+}
 function field(line, name) { const m = new RegExp(`\\b${name}=(\\S+)`).exec(line || ''); return m ? m[1] : null; }
 function noErrors(ctx, name) {
   check(`${name}: zero console errors`, ctx.errors.length === 0, ctx.errors.slice(0, 3).join(' | ') || (ctx.audioInfo ? `(info: Unity audio runtime logged "not loaded yet" x${ctx.audioInfo}, a log not an error)` : ''));
@@ -161,11 +217,17 @@ if (run('desktop')) {
   check('desktop: home screen', !!(await waitLog(ctx, /^DW:UI-END Home/, 90000)));
   await sleep(1500);
   await shot(ctx, 'home');
+  const cards = ctx.logs.filter((l) => /^DW:CARD /.test(l));
+  const lock = (k) => (cards.filter((l) => l.startsWith('DW:CARD ' + k + ' ')).pop() || '');
+  check('desktop: locked Raptor/Ankylo train buttons say BUILD A WORKSHOP (not NEEDS WORKSHOP)', /BUILD A WORKSHOP/.test(lock('Velociraptor')) && /BUILD A WORKSHOP/.test(lock('Ankylosaurus')) && !cards.some((l) => /NEEDS WORKSHOP/.test(l)), cards.join(' | ') || 'no DW:CARD');
   let n = ctx.logs.length;
   await button(ctx, 'home.build.Workshop');
   const built = await waitLog(ctx, /^DW:ECON .*workshop=1/, 6000, n);
   check('desktop: Workshop built and economy logged', !!built, built || '');
+  await sleep(800);
   await shot(ctx, 'home-workshop');
+  const after = ctx.logs.slice(n).filter((l) => /^DW:CARD Velociraptor /.test(l)).pop() || '';
+  check('desktop: with a Workshop the Raptor card shows its train cost', !!after && !/WORKSHOP/.test(after), after || 'no DW:CARD');
   n = ctx.logs.length;
   await button(ctx, 'home.raid');
   check('desktop: map opens', !!(await waitLog(ctx, /^DW:SCREEN Map/, 6000, n)));
@@ -180,9 +242,23 @@ if (run('desktop')) {
   const ref = await waitLog(ctx, /^DW:REFUSED/, 3000, n);
   check('desktop: START refused with feedback on empty plan', /NoCraft/.test(ref || ''), ref || 'none');
   await shot(ctx, 'refused');
+  const deployFrom = n;
   await buildPlan(ctx, 'click', [[0, 'AVV'], [1, 'AVV'], [2, 'AVV']], n);
   await sleep(600);
+  const si = checkRings(ctx, deployFrom, 'desktop');
+  check('desktop: Driftwood shows a red (risky) ring', [...si.values()].some((v) => v.grade === 'R'), [...si.values()].map((v) => v.n + v.grade).join(' '));
   await shot(ctx, 'hints');
+  // M4: the south-shore badges used to sit under the info row; click the lowest one (and badge 9) and expect a 4th craft
+  for (const want of ['lowest', 9]) {
+    const e = [...si.entries()].sort((a, b) => (want === 'lowest' ? b[1].fy - a[1].fy : Math.abs(a[1].n - want) - Math.abs(b[1].n - want)))[0];
+    const k = ctx.logs.length;
+    await click(ctx, e[1].fx, e[1].fy);
+    const got = await waitLog(ctx, /^DW:UI raid\.craft3 /, 4000, k);
+    check(`desktop: clicking south-shore badge ${e[1].n} (${want}) places a craft`, !!got, `slot${e[0]} at ${e[1].fx},${e[1].fy}`);
+    await sleep(300);
+    if (got) { await button(ctx, 'raid.pull'); await sleep(500); }
+  }
+  await sleep(400);
   n = ctx.logs.length;
   await key(ctx, 'Space');
   const battleLine = await waitLog(ctx, /^DW:PHASE Battle/, 5000, n);
@@ -283,7 +359,11 @@ if (run('touch')) {
   check('touch: deploy HOME asks first', !!(await waitLog(ctx, /^DW:LEAVE armed/, 4000, n)) && !ctx.logs.slice(n).some((l) => /^DW:SCREEN Home/.test(l)));
   await sleep(300);
   await button(ctx, 'raid.home', 'tap');
-  check('touch: second HOME tap returns home', !!(await waitLog(ctx, /^DW:SCREEN Home/, 5000, n)));
+  const homeLine = await waitLog(ctx, /^DW:SCREEN Home/, 5000, n);
+  check('touch: second HOME tap returns home', !!homeLine);
+  check('touch: the "Leave this raid?" toast does not follow you home', / toast=-$/.test(homeLine || ''), homeLine || '');
+  await sleep(1500);
+  await shot(ctx, 'home-after-leave');
   const taps = ctx.logs.filter((l) => /^DW:TAP /.test(l));
   check(`touch: ${TAP_HOLD} ms presses count as taps on the browser clock`, taps.length >= 10 && taps.every((l) => /clock=real/.test(l)), `${taps.length} taps, e.g. ${taps[0] || '-'}`);
   await sleep(1500);
@@ -292,21 +372,7 @@ if (run('touch')) {
   await ctx.page.close();
 }
 
-// ---------- 4. Rally Call mid-battle, then replay the logged input to the same hash ----------
-async function rallyOnHeart(ctx, how, from) {
-  await waitLog(ctx, /^DW:RALLY-READY/, 120000, from);
-  await waitLog(ctx, /^DW:HEART /, 5000, from);
-  const hl = ctx.logs.slice(from).find((l) => /^DW:HEART /.test(l)) || '';
-  const m = /^DW:HEART ([\d.]+) ([\d.]+)/.exec(hl);
-  for (let i = 0; m && i < 4; i++) {
-    const k = ctx.logs.length;
-    if (how === 'tap') await tap(ctx, +m[1], +m[2]); else await click(ctx, +m[1], +m[2]);
-    const r = await waitLog(ctx, /^DW:RALLY tick=/, 4000, k);
-    if (r) return r;
-  }
-  console.log('  rally debug: ' + ctx.logs.slice(from).filter((l) => /^DW:(RALLY|HEART|TAP|PAUSE|CAM|RT 2)/.test(l)).slice(-14).join(' || '));
-  return null;
-}
+// ---------- 4. Rally Call mid-battle (M4: sea and guarded-Heart taps refused), then replay the logged input to the same hash ----------
 let rallyInputs = null, rallyHash = null;
 if (run('rally')) {
   const ctx = await open('?qa&isle=0&preset=short&speed=2&scenery=3');
@@ -315,14 +381,14 @@ if (run('rally')) {
   await sleep(1200);
   let n = ctx.logs.length;
   for (let tries = 0; tries < 4; tries++) { await key(ctx, 'Space'); if (await waitLog(ctx, /^DW:PHASE Battle/, 6000, n)) break; }
-  const r = await rallyOnHeart(ctx, 'click', n);
-  check('rally: a click on the Roost Heart rallies the flock', !!r && /kind=RoostHeart/.test(r), r || 'no DW:RALLY');
+  const r = await rallyM4(ctx, 'click', n, 'rally');
   await sleep(700);
   await shot(ctx, 'rally');
   const res = await waitLog(ctx, /^DW:RESULT/, 240000, n);
   rallyInputs = field(res, 'inputs'); rallyHash = field(res, 'hash');
   check('rally: the result logs the tick-stamped input', !!rallyInputs && rallyInputs !== '-' && /^\d+:R:\d+,\d+/.test(rallyInputs), res || 'no result');
-  check('rally: the rally turns the Driftwood timeout preset into a win', field(res, 'outcome') === 'Win', field(res, 'outcome') || '');
+  check('rally: a rally no longer turns the Driftwood timeout preset into a win', !!res && field(res, 'outcome') !== 'Win', field(res, 'outcome') || '');
+  console.log(`  M4BROWSER rally log: inputs=${rallyInputs} outcome=${field(res, 'outcome')} hash=${rallyHash}`);
   noErrors(ctx, 'rally');
   await ctx.page.close();
   if (rallyInputs && rallyInputs !== '-') {
@@ -356,9 +422,21 @@ if (run('phone')) {
   await button(ctx, 'map.isle0', 'tap');
   check('phone: tap opens isle 0', !!(await waitLog(ctx, /^DW:SCREEN Raid isle=0/, 8000, n)));
   await sleep(1000);
+  const deployFrom = n;
   await buildPlan(ctx, 'tap', [[0, 'AVV'], [1, 'AVV'], [2, 'AVV']], n);
   await sleep(600);
+  const si = checkRings(ctx, deployFrom, 'phone');
   await shot(ctx, 'phone-deploy');
+  {
+    const e = [...si.entries()].find(([, v]) => v.n === 9);
+    const k = ctx.logs.length;
+    if (e) await tap(ctx, e[1].fx, e[1].fy);
+    const got = e && (await waitLog(ctx, /^DW:UI raid\.craft3 /, 5000, k));
+    check('phone: tapping south-shore badge 9 places a craft', !!got, e ? `slot${e[0]} at ${e[1].fx},${e[1].fy} low=${e[1].low} info=${e[1].info}` : 'no badge 9');
+    await sleep(400);
+    await shot(ctx, 'phone-deploy-badge9');
+    if (got) { await button(ctx, 'raid.pull', 'tap'); await sleep(600); }
+  }
   n = ctx.logs.length;
   await button(ctx, 'raid.start', 'tap');
   const nStart = n;   // DW:HEART is logged when the battle starts
@@ -376,8 +454,7 @@ if (run('phone')) {
   await button(ctx, 'pause.resume', 'tap');
   check('phone: back in landscape, RESUME continues the raid', !!(await waitLog(ctx, /^DW:PAUSE 0/, 8000, n)));
   n = ctx.logs.length;
-  const r = await rallyOnHeart(ctx, 'tap', nStart);
-  check('phone: a tap on the Roost Heart rallies', !!r, r || 'none');
+  const r = await rallyM4(ctx, 'tap', nStart, 'phone');
   await sleep(600);
   await shot(ctx, 'phone-rally');
   const res = await waitLog(ctx, /^DW:RESULT/, 240000, n);
@@ -395,7 +472,11 @@ for (const e of run('isles') ? EXPECT : []) {
   check(`isle ${e.isle} ${e.preset}: QA jump`, !!j, j || '');
   await waitLog(ctx, /^DW:SLOT 0/, 10000);
   await sleep(1500);
-  if (e.preset === 'strong') await shot(ctx, `isle${e.isle}-deploy`);
+  if (e.preset === 'strong') {
+    const si = checkRings(ctx, 0, `isle ${e.isle}`);
+    check(`isle ${e.isle}: at least one red (risky) ring`, [...si.values()].some((v) => v.grade === 'R'), [...si.values()].map((v) => v.n + v.grade).join(' '));
+    await shot(ctx, `isle${e.isle}-deploy`);
+  }
   let n = ctx.logs.length;
   for (let tries = 0; tries < 4; tries++) { // a held key can still be missed by a very slow swiftshader frame
     await key(ctx, 'Space');

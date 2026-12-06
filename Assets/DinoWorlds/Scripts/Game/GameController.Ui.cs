@@ -423,8 +423,15 @@ namespace DinoWorlds.Game
             var btn = new Rect(r.x + 6 * s, r.yMax - 30 * s, r.width - 12 * s, 26 * s);
             var check = roost.CheckDinoUpgrade(k);
             if (cost < 0) Label(btn, "MAX LEVEL", B(12, Ink, TextAnchor.MiddleCenter));
-            else if (Button(TrainIds[(int)k], btn, check == SpendResult.Ok ? _btnGreen : _btnGrey, check == SpendResult.NeedsWorkshop ? WorkshopNeedText(roost, lv) : Cost(cost, "train"), B(12, Color.white, TextAnchor.MiddleCenter), check == SpendResult.Ok)) UpgradeDino(k);
+            else
+            {
+                string label = check == SpendResult.NeedsWorkshop ? WorkshopNeedText(roost, lv) : Cost(cost, "train");
+                if (QaMode && Repaint && _qaCardText[(int)k] != label) { _qaCardText[(int)k] = label; Debug.Log("DW:CARD " + k + " " + label); }
+                if (Button(TrainIds[(int)k], btn, check == SpendResult.Ok ? _btnGreen : _btnGrey, label, B(12, Color.white, TextAnchor.MiddleCenter), check == SpendResult.Ok)) UpgradeDino(k);
+            }
         }
+
+        readonly string[] _qaCardText = new string[4];
 
         /// <summary>M4: say what to do. "NEEDS WORKSHOP" on a fresh roost read like the dino itself was locked.</summary>
         static string WorkshopNeedText(Roost roost, int level)

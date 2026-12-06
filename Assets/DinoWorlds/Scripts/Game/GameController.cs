@@ -683,13 +683,40 @@ namespace DinoWorlds.Game
             }
         }
 
+        /// <summary>M4 smoke: on-screen points of every defense and of open sea (3x3 water), for rally and sea-tap checks.</summary>
+        void QaLogTargets(Battle battle)
+        {
+            string F(float v) { return v.ToString("0.0000", CultureInfo.InvariantCulture); }
+            for (int id = 0; id < battle.Structures.Length; id++)
+            {
+                var st = battle.Structures[id];
+                if (!st.Alive || !Rules.IsDefense(st.Def.Kind)) continue;
+                var p = GuiPoint(Toy.World(st.CenterX, st.CenterY));
+                if (p.x > 0 && p.x < Screen.width && p.y > 0 && p.y < Screen.height) Debug.Log("DW:DEF " + id + " " + st.Def.Kind + " " + F(p.x / Screen.width) + " " + F(p.y / Screen.height));
+            }
+            var isle = battle.Isle; float best = float.MaxValue; Vector2 sea = Vector2.zero;
+            for (int y = 1; y < isle.Height - 1; y++)
+                for (int x = 1; x < isle.Width - 1; x++)
+                {
+                    bool open = true;
+                    for (int dy = -1; dy <= 1 && open; dy++) for (int dx = -1; dx <= 1 && open; dx++) open = isle.At(x + dx, y + dy) == TileKind.Water;
+                    if (!open) continue;
+                    var p = GuiPoint(Toy.TileCenter(x, y));
+                    float fx = p.x / Screen.width, fy = p.y / Screen.height;
+                    if (fx < 0.1f || fx > 0.9f || fy < 0.15f || fy > 0.7f) continue;
+                    float d = Mathf.Abs(fx - 0.5f) + Mathf.Abs(fy - 0.42f);
+                    if (d < best) { best = d; sea = new Vector2(fx, fy); }
+                }
+            if (best < float.MaxValue) Debug.Log("DW:SEA " + F(sea.x) + " " + F(sea.y));
+        }
+
         void QaLogs()
         {
             if (!QaMode) return;
             if (Game.Screen != _lastScreen)
             {
                 _lastScreen = Game.Screen;
-                Debug.Log("DW:SCREEN " + Game.Screen + (Game.Screen == GameScreen.Raid ? " isle=" + Game.IsleId : ""));
+                Debug.Log("DW:SCREEN " + Game.Screen + (Game.Screen == GameScreen.Raid ? " isle=" + Game.IsleId : "") + " toast=" + (_toastT > 0 && !string.IsNullOrEmpty(_toast) ? _toast.Replace(' ', '_') : "-"));
                 if (Game.Screen != GameScreen.Raid) _lastPhase = (RaidPhase)255;
             }
             ulong econ = Game.Roost.Hash();
@@ -716,6 +743,7 @@ namespace DinoWorlds.Game
                 {
                     var hp = GuiPoint(Toy.World(battle.Heart.CenterX, battle.Heart.CenterY));
                     Debug.Log("DW:HEART " + (hp.x / Screen.width).ToString("0.0000", CultureInfo.InvariantCulture) + " " + (hp.y / Screen.height).ToString("0.0000", CultureInfo.InvariantCulture));
+                    QaLogTargets(battle);
                 }
                 if (Session.Phase == RaidPhase.Deploy && _autoStart) { _autoStart = false; StartRaid(); }
             }
