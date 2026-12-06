@@ -572,10 +572,10 @@ namespace DinoWorlds.Game
                         var to = Toy.World(e.Bx, e.By);
                         _fx.Ring(at, 1.2f, Gold, 0.5f);
                         _fx.Ring(to, 2.4f, Gold, 0.8f);
-                        if (e.Target < _structureViews.Count) _structureViews[e.Target].Punch();
+                        if (e.Target >= 0 && e.Target < _structureViews.Count) _structureViews[e.Target].Punch();   // M5: Target -1 = no focus, a sprint around the tap
                         Sfx(Sound.TRexCall, 0.2f, 1f);
                         _rig.Shake(0.35f);
-                        if (QaMode) Debug.Log("DW:RALLY tick=" + b.Tick + " at=" + e.Ax + "," + e.Ay + " target=" + e.Target + " kind=" + b.Structures[e.Target].Def.Kind + " inputs=" + InputLog.Format(b.Inputs));
+                        if (QaMode) Debug.Log("DW:RALLY tick=" + b.Tick + " at=" + e.Ax + "," + e.Ay + " target=" + e.Target + " kind=" + (e.Target >= 0 ? b.Structures[e.Target].Def.Kind.ToString() : "None") + " inputs=" + InputLog.Format(b.Inputs));
                         break;
                     }
                     case SimEventType.DinoDown:

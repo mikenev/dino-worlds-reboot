@@ -774,6 +774,11 @@ namespace DinoWorlds.Game
         readonly CachedInt _elapsedText = new CachedInt(v => (v / 60) + ":" + (v % 60).ToString("00"));
         readonly CachedInt _rallyText = new CachedInt(v => "RALLY IN " + v + " s");
 
+        static string FocusName(StructureKind k)
+        {
+            switch (k) { case StructureKind.PeckTower: return "PECK TOWER"; case StructureKind.FanSpitter: return "FAN SPITTER"; case StructureKind.BoulderNest: return "BOULDER NEST"; default: return "ROOST HEART"; }
+        }
+
         /// <summary>Rally status above the Heart bar, and a pulsing marker on the rally target.</summary>
         void DrawRallyHud(float s, Battle b)
         {
@@ -782,12 +787,37 @@ namespace DinoWorlds.Game
             if (b.Replaying) { Panel(r, _panel); Label(r, "REPLAY", T(18, SoftWhite, TextAnchor.MiddleCenter)); return; }
             if (b.Rallying)
             {
-                Panel(r, _btnOrange);
-                Label(r, "RALLY!  THE FLOCK CHARGES", T(19, Color.white, TextAnchor.MiddleCenter));
+                // M5 focus fire: the target gets a pulsing gold frame and a FOCUS FIRE tag for the whole window
                 var t = b.Structures[b.RallyTarget];
-                var p = GuiPoint(Toy.World(t.CenterX, t.CenterY, 2.6f));
-                var m = new Rect(p.x - 34 * s, p.y - 16 * s - pulse * 6 * s, 68 * s, 28 * s);
-                if (Repaint) { _chip.Draw(m, false, false, false, false); T(15, Ink, TextAnchor.MiddleCenter).Draw(m, TempContent("RALLY"), false, false, false, false); }
+                int left = (b.RallyTicksLeft + Rules.TickHz - 1) / Rules.TickHz;
+                Panel(r, _btnOrange);
+                Label(r, "FOCUS FIRE \u00b7 " + FocusName(t.Def.Kind) + " \u00b7 " + left + " s", T(19, Color.white, TextAnchor.MiddleCenter));
+                var p = GuiPoint(Toy.World(t.CenterX, t.CenterY, 1.2f));
+                float half = (t.Def.Size * 0.5f + 0.9f) * 34f * s * (Mathf.Min(1f, 38f / Mathf.Max(16f, _rig.Distance)) + 0.15f) * (0.94f + 0.12f * pulse);
+                half = Mathf.Clamp(half, 26f * s, 120f * s);
+                float th = Mathf.Max(3f, 4f * s);
+                if (Repaint)
+                {
+                    var o2 = GUI.color; GUI.color = Gold; var w = Texture2D.whiteTexture;
+                    GUI.DrawTexture(new Rect(p.x - half, p.y - half, half * 2, th), w); GUI.DrawTexture(new Rect(p.x - half, p.y + half - th, half * 2, th), w);
+                    GUI.DrawTexture(new Rect(p.x - half, p.y - half, th, half * 2), w); GUI.DrawTexture(new Rect(p.x + half - th, p.y - half, th, half * 2), w);
+                    GUI.color = o2;
+                }
+                var m = new Rect(p.x - 52 * s, p.y - half - 30 * s - pulse * 5 * s, 104 * s, 26 * s);
+                if (Repaint) { Tinted(m, _chip, Gold); T(15, Ink, TextAnchor.MiddleCenter).Draw(m, TempContent("FOCUS FIRE"), false, false, false, false); }
+            }
+            else if (b.RallyActive)
+            {
+                int left = (b.RallyTicksLeft + Rules.TickHz - 1) / Rules.TickHz;
+                Panel(r, _btnOrange);
+                Label(r, b.RallyTarget >= 0 ? "RALLY OVER \u00b7 TARGET DOWN" : "RALLY! THE FLOCK SPRINTS \u00b7 " + left + " s", T(18, Color.white, TextAnchor.MiddleCenter));
+                if (b.RallyTarget < 0)
+                {
+                    var p = GuiPoint(Toy.World(b.RallyX, b.RallyY, 0.2f));
+                    float half = 28f * s * (0.94f + 0.12f * pulse);
+                    var m = new Rect(p.x - half, p.y - half * 0.6f, half * 2, half * 1.2f);
+                    if (Repaint) { _chip.Draw(m, false, false, false, false); T(13, Ink, TextAnchor.MiddleCenter).Draw(m, TempContent("RALLY"), false, false, false, false); }
+                }
             }
             else if (b.RallyReady)
             {
@@ -799,7 +829,7 @@ namespace DinoWorlds.Game
                 if (!_rallyHinted)
                 {
                     _rallyHinted = true;
-                    Toast((_touchSeen ? "RALLY is ready: tap a defense" : "RALLY is ready: click a defense") + " and the whole flock charges it. The Roost Heart opens to a rally once half its defenses are down" + (_touchSeen ? "." : " (E = Heart)."));
+                    Toast((_touchSeen ? "RALLY is ready: tap a defense" : "RALLY is ready: click a defense") + " to FOCUS FIRE: the dinos near it all switch to it and hit it " + Rules.RallyFocusDamagePct + "% harder for " + Rules.RallyTicks / Rules.TickHz + " s. The Roost Heart opens to a rally once half its defenses are down" + (_touchSeen ? "." : " (E = Heart)."));
                     if (QaMode) Debug.Log("DW:RALLY-READY tick=" + b.Tick);
                 }
             }

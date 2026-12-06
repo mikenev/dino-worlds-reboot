@@ -85,7 +85,9 @@ namespace DinoWorlds.Tests
             b.Step();
             Assert.AreEqual(id, b.RallyTarget);
             Assert.IsTrue(b.Rallying);
-            foreach (var u in b.Units) if (u.Alive) Assert.AreEqual(id, u.Target, "unit " + u.Id + " answers the call");
+            int answered = 0;
+            foreach (var u in b.Units) if (u.Alive && u.Rallied) { Assert.AreEqual(id, u.Target, "unit " + u.Id + " answers the call"); answered++; }
+            Assert.Greater(answered, 0);
             b.RunToEnd();
             Assert.AreNotEqual(plain.StateHash(), b.StateHash());
         }
