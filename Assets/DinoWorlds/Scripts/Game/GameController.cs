@@ -463,7 +463,10 @@ namespace DinoWorlds.Game
         // M3 goal 5: the battle bed sits under the combat SFX. Measured with Tools/qa/audio_levels.py (loudest 100 ms of each clip
         // at its in-game volume vs the battle loop's RMS): before, peck hits -8.2 dB and hedge crunch -4.2 dB under the bed.
         public const float BattleMusicVolume = 0.25f;
-        public const float PeckShotVolume = 1f, PeckHitVolume = 1f, HedgeVolume = 1f, FanVolume = 0.9f, BoulderShotVolume = 0.8f, BoulderHitVolume = 0.9f;
+        const float LandingCallGap = 0.15f;
+        float _lastLandingCall = -1f;
+        // M4 mix: peck hit + hedge crunch clips were reshaped (+3 dB presence, +4 dB, limited); the shot/launch layers came down so busy fights stay under -1 dBTP
+        public const float PeckShotVolume = 0.7f, PeckHitVolume = 1f, HedgeVolume = 1f, FanVolume = 0.75f, BoulderShotVolume = 0.7f, BoulderHitVolume = 0.8f;
 
         void StartWhenLoaded(AudioSource src, AudioClip clip)
         {
@@ -581,7 +584,8 @@ namespace DinoWorlds.Game
                     {
                         var u = b.Units[e.Source];
                         if (u.SpawnTick == Rules.LandingDelayTicks) Sfx(Sound.CraftSplash, 0.12f, 1f);
-                        SpeciesCall(u.Kind, 0.3f, 0.75f);
+                        // M4 mix: one landing call per 0.15 s across species (a full craft landing stacked 4 calls + splash past 0 dBFS)
+                        if (Time.unscaledTime - _lastLandingCall >= LandingCallGap) { _lastLandingCall = Time.unscaledTime; SpeciesCall(u.Kind, 0.3f, 0.75f); }
                         break;
                     }
                 }

@@ -10,8 +10,8 @@ def stats(f):
     rms=[np.sqrt(np.mean(x[i:i+w]**2)) for i in range(0,max(1,len(x)-w),w//2)]
     return dict(peak=db(np.max(np.abs(x))), rms=db(np.sqrt(np.mean(x**2))), loud100=db(max(rms)))
 # name -> in-game volume (before master); defaults mirror GameController (species calls at the 0.45 combat-call volume)
-DEFAULT={"battle_loop.ogg":0.25,"tower_peck.ogg":1,"peck_tower_shot.ogg":1,"spike_hedge_crunch.ogg":1,
- "fan_spitter_shot.ogg":0.9,"boulder_nest_shot.ogg":0.8,"boulder_nest_impact.ogg":0.9,
+DEFAULT={"battle_loop.ogg":0.25,"tower_peck.ogg":1,"peck_tower_shot.ogg":0.7,"spike_hedge_crunch.ogg":1,
+ "fan_spitter_shot.ogg":0.75,"boulder_nest_shot.ogg":0.7,"boulder_nest_impact.ogg":0.8,
  "raptor_chirp.ogg":0.4275,"ankylosaurus_call.ogg":0.45,"roost_crack.ogg":0.9}
 vols=json.loads(sys.argv[1]) if len(sys.argv)>1 else DEFAULT
 master=0.9
