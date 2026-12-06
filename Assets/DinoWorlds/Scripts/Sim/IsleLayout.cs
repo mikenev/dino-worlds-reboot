@@ -95,6 +95,43 @@ namespace DinoWorlds.Sim
             for (int i = 0; i < structures.Count; i++) { var s = structures[i]; s.Id = i; structures[i] = s; }
             Structures = structures.ToArray();
             ShoreSlots = slots.ToArray();
+            ShoreNumbers = BeachOrder(ShoreSlots, Width, Height);
+        }
+
+        /// <summary>1-based shore number of each slot, in order along the beaches (M4): counter-clockwise from the north,
+        /// so the north beach east to west, the west beach north to south, the south beach west to east, then the east
+        /// beach south to north. Slot ids (presets, logs, grades) keep their scan order; only the number shown changes.</summary>
+        public readonly int[] ShoreNumbers;
+
+        public int ShoreNumber(int slot) { return slot >= 0 && slot < ShoreNumbers.Length ? ShoreNumbers[slot] : slot + 1; }
+
+        /// <summary>Which beach a slot is on: 0 north, 1 west, 2 south, 3 east.</summary>
+        public static int BeachOf(Int2 p, int width, int height)
+        {
+            if (p.Y * 4 >= height * 3) return 0;
+            if (p.Y * 4 < height) return 2;
+            return p.X * 2 < width ? 1 : 3;
+        }
+
+        static int[] BeachOrder(Int2[] slots, int width, int height)
+        {
+            var order = new int[slots.Length];
+            for (int i = 0; i < order.Length; i++) order[i] = i;
+            Array.Sort(order, (a, b) =>
+            {
+                int sa = BeachOf(slots[a], width, height), sb = BeachOf(slots[b], width, height);
+                if (sa != sb) return sa.CompareTo(sb);
+                switch (sa)
+                {
+                    case 0: return slots[b].X.CompareTo(slots[a].X);   // north: east to west
+                    case 1: return slots[b].Y.CompareTo(slots[a].Y);   // west: north to south
+                    case 2: return slots[a].X.CompareTo(slots[b].X);   // south: west to east
+                    default: return slots[a].Y.CompareTo(slots[b].Y);  // east: south to north
+                }
+            });
+            var num = new int[slots.Length];
+            for (int n = 0; n < order.Length; n++) num[order[n]] = n + 1;
+            return num;
         }
 
         public bool InBounds(int x, int y) { return x >= 0 && y >= 0 && x < Width && y < Height; }
@@ -231,7 +268,7 @@ namespace DinoWorlds.Sim
 
         static readonly IsleInfo[] Infos =
         {
-            new IsleInfo { Id = 0, Landings = "GFGGGFGGGG", HeartHp = 3200, DefensePct = 55, Name = "Driftwood Cove", Band = "Shore", BandNumber = 1, LootAmber = 400, LootShards = 30,
+            new IsleInfo { Id = 0, Landings = "GFGGGRGGGG", HeartHp = 3200, DefensePct = 55, Name = "Driftwood Cove", Band = "Shore", BandNumber = 1, LootAmber = 400, LootShards = 30,
                 Blurb = "Peck Towers and a hedge ring. Two beaches." },
             new IsleInfo { Id = 1, Landings = "FFRFFRFFFGG", HeartHp = 4500, DefensePct = 75, Name = "Coral Shallows", Band = "Shore", BandNumber = 2, LootAmber = 550, LootShards = 40,
                 Blurb = "Fan Spitters punish raptor swarms. South and east beaches." },

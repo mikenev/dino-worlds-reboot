@@ -272,6 +272,7 @@ namespace DinoWorlds.Game
         {
             if (!Game.ReturnHome()) return false;
             Paused = false; SpectateSpeed = 1; _leaveArmedUntil = -1f;
+            _toast = ""; _toastT = 0f;   // M4: "Leave this raid?" (or any raid toast) must not follow you home
             _resultFor = -1; _noteFor = -1;   // the next raid's result text is rebuilt (Attempts restarts at 1)
             _gate.Hide();
             ClearBattleViews();
@@ -313,20 +314,23 @@ namespace DinoWorlds.Game
                 _rig.Bounds = Framing.Land(isle, 1.5f);
                 var focus = new Vector3(isle.Width * 0.5f, 0, isle.Height * 0.5f + 0.6f);
                 _rig.ResetView(focus, 38f);
-                // every shore ring (and its badge) must sit between the title plate and the tray: nudge, then zoom out if needed
+                // every shore ring (its whole tap area) and its badge must sit between the title plate and the tray's info row
+                // (M4: the south rings used to slip under the info row / REMOVE CRAFT button, so taps there missed): nudge, then zoom out
                 float u = UiScale;
-                float trayTop = Screen.height - (TrayHeight + (Compact ? 48f : 64f)) * u;
+                float infoTop = DeployInfoRowTop(u) - 6f * u;
                 float top = (Compact ? 56f : 82f) * u + 50f * u;
-                for (int guard = 0; guard < 120; guard++)
+                for (int guard = 0; guard < 160; guard++)
                 {
                     float lowest = 0, highest = float.MaxValue, left = float.MaxValue, right = 0;
                     for (int i = 0; i < isle.ShoreSlots.Length; i++)
                     {
                         var sp = SlotScreenPoint(i);
-                        lowest = Mathf.Max(lowest, sp.y); highest = Mathf.Min(highest, sp.y);
+                        var sl = isle.ShoreSlots[i];
+                        float ringLow = GuiPoint(Toy.TileCenter(sl.X, sl.Y) + new Vector3(0, 0, -SlotTapRadius)).y;   // south edge of the tap area
+                        lowest = Mathf.Max(lowest, Mathf.Max(sp.y, ringLow)); highest = Mathf.Min(highest, sp.y);
                         left = Mathf.Min(left, sp.x); right = Mathf.Max(right, sp.x);
                     }
-                    bool low = lowest > trayTop, high = Compact && highest < top, side = Compact && (left < 24f * u || right > Screen.width - 24f * u);   // desktop framing unchanged from M2
+                    bool low = lowest > infoTop, high = highest < top, side = left < 24f * u || right > Screen.width - 24f * u;
                     if (!low && !high && !side) break;
                     float dist = _rig.Distance;
                     if ((low && high) || side) { if (dist >= Framing.MaxDistance - 0.01f) break; dist += 1f; }
@@ -606,8 +610,16 @@ namespace DinoWorlds.Game
                 Toast(b.Tick < Rules.LandingDelayTicks + Rules.RallyFirstTicks ? "Rally is ready a moment after the flock lands." : "Rally recharging: " + left + " s.");
                 return false;
             }
-            int mx = Mathf.RoundToInt(x * 1000f), my = Mathf.RoundToInt(z * 1000f);
-            mx = Mathf.Clamp(mx, 0, Session.Isle.Width * 1000 - 1); my = Mathf.Clamp(my, 0, Session.Isle.Height * 1000 - 1);
+            int mx = Mathf.FloorToInt(x * 1000f), my = Mathf.FloorToInt(z * 1000f);   // M4: no clamping: a sea tap stays in the sea
+            var why = b.WhyNotRally(mx, my);
+            if (why != RallyRefusal.None)
+            {
+                // refused taps never spend the cooldown
+                if (QaMode) Debug.Log("DW:RALLY-REFUSED " + why + " tick=" + b.Tick + " at=" + mx + "," + my);
+                if (why == RallyRefusal.HeartGuarded) Toast("The Heart is guarded: knock out " + b.DefensesBeforeHeartRally + " more " + (b.DefensesBeforeHeartRally == 1 ? "defense" : "defenses") + ", then rally onto it.");
+                else if (why == RallyRefusal.OffLand) Toast("Tap land or a defense to rally: the sea doesn't count.");
+                return false;
+            }
             if (!Session.Rally(mx, my)) return false;
             if (QaMode) Debug.Log("DW:RALLY-QUEUED tick=" + b.Tick + " at=" + mx + "," + my);
             return true;
@@ -659,7 +671,11 @@ namespace DinoWorlds.Game
             for (int i = 0; i < Session.Isle.ShoreSlots.Length; i++)
             {
                 var p = SlotScreenPoint(i);
-                Debug.Log("DW:SLOT " + i + " " + (p.x / Screen.width).ToString("0.0000", CultureInfo.InvariantCulture) + " " + (p.y / Screen.height).ToString("0.0000", CultureInfo.InvariantCulture));
+                var sl = Session.Isle.ShoreSlots[i];
+                float ringLow = GuiPoint(Toy.TileCenter(sl.X, sl.Y) + new Vector3(0, 0, -SlotTapRadius)).y;
+                Debug.Log("DW:SLOT " + i + " " + (p.x / Screen.width).ToString("0.0000", CultureInfo.InvariantCulture) + " " + (p.y / Screen.height).ToString("0.0000", CultureInfo.InvariantCulture)
+                          + " n=" + Session.Isle.ShoreNumber(i) + " grade=" + Session.Isle.Info.Landings[i] + " low=" + (ringLow / Screen.height).ToString("0.0000", CultureInfo.InvariantCulture)
+                          + " info=" + (DeployInfoRowTop(UiScale) / Screen.height).ToString("0.0000", CultureInfo.InvariantCulture));
             }
         }
 

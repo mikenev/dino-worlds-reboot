@@ -170,6 +170,7 @@ namespace DinoWorlds.Game
         }
 
         float _leaveArmedUntil = -1f;
+        const float SlotTapRadius = 0.9f;   // tiles: a tap this close to a shore ring picks it
         public const float LeaveConfirmWindow = 2.5f;
         public bool LeaveArmed { get { return Time.unscaledTime < _leaveArmedUntil; } }
 
@@ -228,7 +229,7 @@ namespace DinoWorlds.Game
             if (Game.Screen != GameScreen.Raid || Session.Phase != RaidPhase.Deploy) return false;
             var p = GroundPoint(screen);
             int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.z);
-            int slot = NearestSlot(p, 0.9f);
+            int slot = NearestSlot(p, SlotTapRadius);
             if (slot < 0)
             {
                 if (Session.Isle.InBounds(x, y) && Session.Isle.At(x, y) != TileKind.Water) Toast("Landing craft can only beach on the glowing shore rings.");
@@ -246,7 +247,7 @@ namespace DinoWorlds.Game
                 RebuildBattleViews();
                 Sfx(Sound.CraftSplash, 0.12f, 0.9f);
                 var t = Insight.AtSlot(Session.Isle, slot);
-                Toast("Shore " + (slot + 1) + ": " + (t.Rating == Insight.Landing.Good ? "GOOD" : t.Rating == Insight.Landing.Fair ? "FAIR" : "RISKY") + " landing" + (t.Total > 0 ? ", near " + Insight.DescribeCover(t.Peck, t.Fan, t.Boulder) : "") + ". Add dinos (keys 1-4).");
+                Toast("Shore " + Session.Isle.ShoreNumber(slot) + ": " + (t.Rating == Insight.Landing.Good ? "GOOD" : t.Rating == Insight.Landing.Fair ? "FAIR" : "RISKY") + " landing" + (t.Total > 0 ? ", near " + Insight.DescribeCover(t.Peck, t.Fan, t.Boulder) : "") + ". Add dinos (keys 1-4).");
             }
             return true;
         }

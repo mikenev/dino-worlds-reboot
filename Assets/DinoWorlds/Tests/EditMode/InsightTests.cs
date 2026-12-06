@@ -37,7 +37,7 @@ namespace DinoWorlds.Tests
                 for (int s = 0; s < all.Length; s++)
                     Assert.AreEqual(measured[s] == 'G' ? Insight.Landing.Good : measured[s] == 'R' ? Insight.Landing.Risky : Insight.Landing.Fair, all[s].Rating);
             }
-            StringAssert.DoesNotContain("R", IsleLayout.ById(0).Info.Landings, "Driftwood has no risky shore");
+            StringAssert.Contains("R", IsleLayout.ById(0).Info.Landings, "M4: Driftwood flags its clearly-worst shore");
         }
 
         [Test]
@@ -86,7 +86,7 @@ namespace DinoWorlds.Tests
                     if (b.Outcome != Outcome.LoseWipedOut) continue;
                     var r = Insight.Explain(b);
                     if (r.Craft != 0) continue;
-                    StringAssert.StartsWith("Your craft at shore " + (t.Slot + 1) + " landed into ", r.Reason);
+                    StringAssert.StartsWith("Your craft at shore " + isle.ShoreNumber(t.Slot) + " landed into ", r.Reason);
                     StringAssert.Contains("green", r.Tip);
                     return;
                 }

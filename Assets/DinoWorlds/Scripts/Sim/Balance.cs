@@ -118,13 +118,60 @@ namespace DinoWorlds.Sim
             return pct;
         }
 
-        public const int GoodLandingPct = 85, RiskyLandingPct = 70;
+        /// <summary>M4 rally guardrails: the same random full-flock plans played without a rally and with a Heart rally
+        /// whenever one is accepted (the policy QA used). Win counts and median win ticks for both.</summary>
+        public struct RallyCompare { public int Plans, Wins, RallyWins, MedianWinTicks, MedianRallyWinTicks; }
 
-        /// <summary>G when at least 85% of a shore's dinos survive their first 20 s, R below 70%, F between.</summary>
+        public static Battle PlayHeartRally(IsleLayout isle, Deployment plan, Roster roster)
+        {
+            var b = new Battle(isle, plan, roster);
+            while (!b.Finished) { if (b.RallyReady) b.Rally(b.Heart.CenterX, b.Heart.CenterY); b.Step(); }
+            return b;
+        }
+
+        public static RallyCompare HeartRally(int isleId, int iterations = 400, uint seed = 777)
+        {
+            var isle = IsleLayout.ById(isleId); var ro = ReferenceRoster(isleId);
+            Func<int, int> rnd = n => { seed = seed * 1664525u + 1013904223u; return (int)((seed >> 8) % (uint)n); };
+            var kinds = new List<DinoKind>();
+            for (int k = 0; k < Rules.SpeciesCount; k++) if (ro.Has((DinoKind)k)) kinds.Add((DinoKind)k);
+            var r = new RallyCompare(); var t0 = new List<int>(); var t1 = new List<int>();
+            for (int it = 0; it < iterations; it++)
+            {
+                var d = new Deployment(); int crafts = 2 + rnd(3); var used = new HashSet<int>();
+                for (int c = 0; c < crafts; c++) { int slot, g = 0; do { slot = rnd(isle.ShoreSlots.Length); } while (!used.Add(slot) && g++ < 100); d.TryPlaceCraft(isle, slot); }
+                for (int c = 0; c < d.Crafts.Count; c++) for (int t = 0; t < 12; t++) d.TryAddDino(c, kinds[rnd(kinds.Count)], ro);
+                for (int c = 0; c < d.Crafts.Count; c++) for (int t = 0; t < 4; t++) d.TryAddDino(c, DinoKind.Velociraptor, ro);
+                bool ok = true; foreach (var c in d.Crafts) if (c.Load.Count == 0) ok = false;
+                if (!ok || !d.IsValid(isle, ro) || d.Space < ro.PopulationCap - 2) continue;
+                r.Plans++;
+                var a = new Battle(isle, d, ro); a.RunToEnd();
+                if (a.IsWin) { r.Wins++; t0.Add(a.Tick); }
+                var h = PlayHeartRally(isle, d, ro);
+                if (h.IsWin) { r.RallyWins++; t1.Add(h.Tick); }
+            }
+            t0.Sort(); t1.Sort();
+            r.MedianWinTicks = t0.Count > 0 ? t0[t0.Count / 2] : 0;
+            r.MedianRallyWinTicks = t1.Count > 0 ? t1[t1.Count / 2] : 0;
+            return r;
+        }
+
+        public const int GoodLandingPct = 85, RiskyLandingPct = 70, WorstShoreGapPct = 5;
+
+        /// <summary>G when at least 85% of a shore's dinos survive their first 20 s, R below 70%, F between. M4: the isle's
+        /// single worst shore is also R when it is clearly the worst (at least 5 points under the isle's median), so a
+        /// gentle isle still shows which landing to avoid.</summary>
         public static string Grades(int[] survival)
         {
             var g = new char[survival.Length];
             for (int i = 0; i < g.Length; i++) g[i] = survival[i] >= GoodLandingPct ? 'G' : survival[i] < RiskyLandingPct ? 'R' : 'F';
+            if (g.Length > 2)
+            {
+                var sorted = (int[])survival.Clone(); Array.Sort(sorted);
+                int median = sorted[sorted.Length / 2], worst = 0;
+                for (int i = 1; i < g.Length; i++) if (survival[i] < survival[worst]) worst = i;
+                if (survival[worst] <= median - WorstShoreGapPct) g[worst] = 'R';
+            }
             return new string(g);
         }
 

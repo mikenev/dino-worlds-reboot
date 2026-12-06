@@ -162,7 +162,7 @@ namespace DinoWorlds.Sim
                 if (t.Total >= 2 || t.Rating == Landing.Risky && t.Total >= 1)
                 {
                     r.Craft = worst;
-                    r.Reason = "Your craft at shore " + (b.Plan.Crafts[worst].Slot + 1) + " landed into " + DescribeCover(t.Peck, t.Fan, t.Boulder) + ".";
+                    r.Reason = "Your craft at shore " + b.Isle.ShoreNumber(b.Plan.Crafts[worst].Slot) + " landed into " + DescribeCover(t.Peck, t.Fan, t.Boulder) + ".";
                     r.Tip = "Pick a green landing ring: dinos landed there survive best. Red rings lose the most dinos early.";
                     return r;
                 }

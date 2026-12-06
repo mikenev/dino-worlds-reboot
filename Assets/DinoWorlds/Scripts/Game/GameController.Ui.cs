@@ -99,7 +99,8 @@ namespace DinoWorlds.Game
         readonly CachedInt _clockText = new CachedInt(s => (s / 60) + ":" + (s % 60).ToString("00"));
         readonly CachedPair _dinosText = new CachedPair((a, b) => "DINOS " + a + "/" + b);
         readonly CachedPair _heartText = new CachedPair((hp, down) => hp + "   \u00b7   DEFENSES DOWN " + down);
-        readonly CachedPair _craftInfo = new CachedPair((c, sp) => "CRAFT " + (c >> 8) + "/" + Rules.MaxCraft + "   \u00b7   THIS CRAFT " + (c & 0xff) + "/" + Rules.CraftSpace + "   \u00b7   FLOCK " + (sp >> 8) + "/" + (sp & 0xff));
+        // M4: SPACE (what the craft and the flock cap count) and DINOS (heads) are named apart; "FLOCK 12/12" next to "DINOS 9/9" read like 3 went missing
+        readonly CachedPair _craftInfo = new CachedPair((c, sp) => "CRAFT " + ((c >> 8) & 0xff) + "/" + Rules.MaxCraft + "  \u00b7  THIS CRAFT " + (c & 0xff) + "/" + Rules.CraftSpace + "  \u00b7  SPACE " + (sp >> 8) + "/" + (sp & 0xff) + " (" + (c >> 16) + (c >> 16 == 1 ? " DINO)" : " DINOS)"));
         readonly CachedInt[] _countText = { new CachedInt(v => "x" + v), new CachedInt(v => "x" + v), new CachedInt(v => "x" + v), new CachedInt(v => "x" + v) };
         static readonly string[] LevelText = { "Lv0", "Lv1", "Lv2", "Lv3", "Lv4" };
         readonly Dictionary<int, string> _costText = new Dictionary<int, string>();
@@ -422,7 +423,14 @@ namespace DinoWorlds.Game
             var btn = new Rect(r.x + 6 * s, r.yMax - 30 * s, r.width - 12 * s, 26 * s);
             var check = roost.CheckDinoUpgrade(k);
             if (cost < 0) Label(btn, "MAX LEVEL", B(12, Ink, TextAnchor.MiddleCenter));
-            else if (Button(TrainIds[(int)k], btn, check == SpendResult.Ok ? _btnGreen : _btnGrey, check == SpendResult.NeedsWorkshop ? "NEEDS WORKSHOP" : Cost(cost, "train"), B(12, Color.white, TextAnchor.MiddleCenter), check == SpendResult.Ok)) UpgradeDino(k);
+            else if (Button(TrainIds[(int)k], btn, check == SpendResult.Ok ? _btnGreen : _btnGrey, check == SpendResult.NeedsWorkshop ? WorkshopNeedText(roost, lv) : Cost(cost, "train"), B(12, Color.white, TextAnchor.MiddleCenter), check == SpendResult.Ok)) UpgradeDino(k);
+        }
+
+        /// <summary>M4: say what to do. "NEEDS WORKSHOP" on a fresh roost read like the dino itself was locked.</summary>
+        static string WorkshopNeedText(Roost roost, int level)
+        {
+            int need = Roost.WorkshopLevelFor(level + 1);
+            return roost.WorkshopLevel <= 0 ? "BUILD A WORKSHOP" : "WORKSHOP LV" + need;
         }
 
         static string ShortName(DinoKind k)
@@ -579,7 +587,11 @@ namespace DinoWorlds.Game
         }
 
         static readonly string[] ShoreNumbers = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20" };
-        static string ShoreNumber(int slot) { return ShoreNumbers[Mathf.Clamp(slot, 0, ShoreNumbers.Length - 1)]; }
+        /// <summary>The number shown for a slot: its place along the beaches (M4), not its scan-order id.</summary>
+        string ShoreNumber(int slot) { return ShoreNumbers[Mathf.Clamp(Session.Isle.ShoreNumber(slot) - 1, 0, ShoreNumbers.Length - 1)]; }
+
+        /// <summary>Top of the deploy info row (CRAFT / SPACE pill, REMOVE CRAFT, legend) above the tray.</summary>
+        float DeployInfoRowTop(float s) { return Screen.height - TrayHeight * s - (Compact ? 8 : 30) * s - 34 * s; }
 
         // ------------------------------------------------------------------ deploy hints (M3 goal 2)
 
@@ -636,7 +648,7 @@ namespace DinoWorlds.Game
             var plan = Session.Plan;
             int sel = Session.SelectedCraft;
             int selSpace = sel >= 0 && sel < plan.Crafts.Count ? plan.Crafts[sel].Space : 0;
-            string info = _craftInfo.Get(plan.Crafts.Count << 8 | selSpace, plan.Space << 8 | Session.Roster.PopulationCap);
+            string info = _craftInfo.Get(plan.Population << 16 | plan.Crafts.Count << 8 | selSpace, plan.Space << 8 | Session.Roster.PopulationCap);
             var infoSt = B(14, Ink, TextAnchor.MiddleCenter);
             var infoR = new Rect(tray.x + 10 * s, tray.y - 34 * s, TextWidth(info, infoSt) + 28 * s, 28 * s);
             if (Repaint) { _pill.Draw(infoR, false, false, false, false); infoSt.Draw(infoR, TempContent(info), false, false, false, false); }
@@ -775,12 +787,12 @@ namespace DinoWorlds.Game
                 var o = GUI.color;
                 if (Repaint) GUI.color = new Color(1, 1, 1, 0.75f + 0.25f * pulse);
                 Panel(r, _btnGreen);
-                Label(r, _touchSeen ? "RALLY READY \u00b7 tap a target" : "RALLY READY \u00b7 click a target (E: Heart)", T(17, Color.white, TextAnchor.MiddleCenter));
+                Label(r, _touchSeen ? "RALLY READY \u00b7 tap a defense" : "RALLY READY \u00b7 click a defense", T(17, Color.white, TextAnchor.MiddleCenter));
                 GUI.color = o;
                 if (!_rallyHinted)
                 {
                     _rallyHinted = true;
-                    Toast(_touchSeen ? "RALLY is ready: tap a defense or the Roost Heart and the whole flock charges it." : "RALLY is ready: click a defense or the Roost Heart (E = Heart) and the whole flock charges it.");
+                    Toast((_touchSeen ? "RALLY is ready: tap a defense" : "RALLY is ready: click a defense") + " and the whole flock charges it. The Roost Heart opens to a rally once half its defenses are down" + (_touchSeen ? "." : " (E = Heart)."));
                     if (QaMode) Debug.Log("DW:RALLY-READY tick=" + b.Tick);
                 }
             }

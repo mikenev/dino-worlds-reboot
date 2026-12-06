@@ -16,10 +16,13 @@ namespace DinoWorlds.Sim
         public const int StallTicks = 25 * TickHz;      // no structure damaged for 25 s after landing: the flock has stalled, raid lost
         public const int MaxCraft = 4;
         // Rally Call (M3): pull the flock onto one structure; they sprint while the call lasts
-        public const int RallyFirstTicks = 5 * TickHz;     // first call ready 5 s after landing
-        public const int RallyTicks = 5 * TickHz;          // sprint + focus for 5 s, then the flock picks its own targets again
-        public const int RallyCooldownTicks = 25 * TickHz;
-        public const int RallySpeedPct = 140;
+        // M4: toned down (was 5 s first / 5 s call / 25 s cooldown / x1.4) so a rally helps without halving raids
+        public const int RallyFirstTicks = 10 * TickHz;    // first call ready 10 s after landing
+        public const int RallyTicks = 4 * TickHz;          // sprint + focus for 4 s, then the flock picks its own targets again
+        public const int RallyCooldownTicks = 30 * TickHz;
+        public const int RallySpeedPct = 120;
+        /// <summary>M4: the Roost Heart answers a rally only once this share of its defenses is down (a finisher, not a shortcut).</summary>
+        public const int RallyHeartOpensAtDefensesDownPct = 50;
         public const int CraftSpace = 4;                // flock space per landing craft
         public const int StarterPopulationCap = 12;     // flock space at Hatchery level 1 (raised by Hatchery levels)
         public const int MaxPopulationCap = 16;
