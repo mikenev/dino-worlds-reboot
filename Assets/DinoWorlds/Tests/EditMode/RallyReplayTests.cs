@@ -145,7 +145,9 @@ namespace DinoWorlds.Tests
             Assert.AreEqual(plain.Outcome, b.Outcome);
         }
 
-        //M4BROWSER
+        [TestCase(0, "short", "147:R:17477,17461", "1b0d8925b56ecbd5", Outcome.LoseWipedOut)]   // M4 desktop click on a Peck Tower, WebGL smoke 2026-12-06
+        [TestCase(0, "short", "152:R:17477,17461", "13966aa08846b149", Outcome.LoseWipedOut)]   // same click, an earlier run (browser tick differs)
+        [TestCase(0, "strong", "221:R:17497,17497", "f1f8c39a6e69669f", Outcome.Win)]            // M4 phone tap on a Peck Tower
         public void RalliesRecordedInTheBrowserReplayToTheBrowsersHash(int isle, string preset, string log, string hash, Outcome outcome)
         {
             var e = Presets.Find(isle, preset).Value;
