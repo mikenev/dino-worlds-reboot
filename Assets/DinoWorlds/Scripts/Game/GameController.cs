@@ -319,6 +319,7 @@ namespace DinoWorlds.Game
                 float u = UiScale;
                 float infoTop = DeployInfoRowTop(u) - 6f * u;
                 float top = (Compact ? 56f : 82f) * u + 50f * u;
+                int lastDir = 0;   // agy M4: a 0.25 nudge can flip "too low" into "too high" forever; when the nudge reverses, zoom out instead
                 for (int guard = 0; guard < 160; guard++)
                 {
                     float lowest = 0, highest = float.MaxValue, left = float.MaxValue, right = 0;
@@ -333,9 +334,9 @@ namespace DinoWorlds.Game
                     bool low = lowest > infoTop, high = highest < top, side = left < 24f * u || right > Screen.width - 24f * u;
                     if (!low && !high && !side) break;
                     float dist = _rig.Distance;
-                    if ((low && high) || side) { if (dist >= Framing.MaxDistance - 0.01f) break; dist += 1f; }
-                    else if (low) focus.z -= 0.25f;
-                    else focus.z += 0.25f;
+                    int dir = low ? -1 : high ? 1 : 0;
+                    if ((low && high) || side || (dir != 0 && lastDir != 0 && dir != lastDir)) { if (dist >= Framing.MaxDistance - 0.01f) break; dist += 1f; lastDir = 0; }
+                    else { focus.z += 0.25f * dir; lastDir = dir; }
                     _rig.ResetView(focus, dist);
                 }
                 if (QaMode) QaLogSlots();

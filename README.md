@@ -20,7 +20,7 @@ Engine: **Unity 6000.3.26f1**, WebGL target, built-in render pipeline, legacy In
   between the west and east beaches.
 - **Every isle has a red ring.** A shore is also graded red when it is clearly the isle's worst, at least 5 points under the
   median survival (`Balance.WorstShoreGapPct`). Driftwood's shore 6 is red (80% vs a median of 87%).
-- **Deploy layout.** The camera frames every ring above the deploy info row, so south-shore badges and rings take clicks on
+- **Deploy layout.** The camera frames every ring above the deploy info row (zoom-out limit is now 74, so a phone fits them all), so south-shore badges and rings take clicks on
   desktop and phone. The tray reads `CRAFT a/4 · THIS CRAFT b/4 · SPACE x/y (N DINOS)` (flock *space* vs dino *count*).
   Locked Raptor/Ankylo train buttons say why ("BUILD A WORKSHOP" or "WORKSHOP LV2"). The "Leave this raid?" toast is cleared on Home.
 - **Battle mix.** The peck hit and hedge crunch clips were reshaped: +3 dB presence at 2.8 kHz, +4 dB, then a look-ahead
