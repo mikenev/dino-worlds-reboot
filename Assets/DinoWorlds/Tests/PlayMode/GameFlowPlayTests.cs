@@ -167,12 +167,18 @@ namespace DinoWorlds.Tests
             Assert.IsFalse(gc.RallyOnHeart(), "not before the flock lands");
             float t = 0;
             while (!gc.Session.Battle.RallyReady && t < 30f) { t += Time.unscaledDeltaTime; yield return null; }
-            Assert.IsTrue(gc.RallyOnHeart());
+            // M4: the Heart is guarded at first and a sea tap is ignored; neither spends the cooldown
+            Assert.IsFalse(gc.RallyOnHeart(), "the Heart is guarded until half its defenses are down");
+            Assert.IsFalse(gc.RallyAtWorld(0.5f, 0.5f), "a sea tap does not rally");
+            Assert.IsTrue(gc.Session.Battle.RallyReady, "refused taps keep the cooldown");
+            StructureState def = null;
+            foreach (var st in gc.Session.Battle.Structures) if (st.Alive && Rules.IsDefense(st.Def.Kind)) { def = st; break; }
+            Assert.IsTrue(gc.RallyAtWorld(def.CenterX / 1000f, def.CenterY / 1000f));
             t = 0;
             while (gc.Session.Battle.Inputs.Count == 0 && t < 5f) { t += Time.unscaledDeltaTime; yield return null; }   // applied on the next sim tick
             Assert.AreEqual(1, gc.Session.Battle.Inputs.Count, "the rally is stamped with its tick");
             Assert.IsTrue(gc.Session.Battle.Rallying || gc.Session.Battle.Tick >= gc.Session.Battle.RallyUntil);
-            Assert.IsFalse(gc.RallyOnHeart(), "cooling down");
+            Assert.IsFalse(gc.RallyAtWorld(def.CenterX / 1000f, def.CenterY / 1000f), "cooling down");
             gc.SimSpeed = 40f;
             yield return RunToResult(gc, 60f);
             var b = gc.Session.Battle;

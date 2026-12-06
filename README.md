@@ -5,6 +5,33 @@ Deploy landing craft on the shore, press Start, and steer the fight with a Rally
 
 Engine: **Unity 6000.3.26f1**, WebGL target, built-in render pipeline, legacy Input Manager.
 
+## M4: polish pass
+
+- **Rally Call toned down.** It is ready 10 s after landing, lasts 4 s at x1.2 and recharges for 30 s (`Rules.Rally*`).
+  The Roost Heart is guarded: you can rally onto it only once half its defenses are down (`Rules.RallyHeartOpensAtDefensesDownPct`).
+  Before that, tapping it or pressing `E` says how many defenses are left and keeps the rally ready. Full-flock harness
+  (`Balance.HeartRally`, seed 777, 400 plans per isle), win rate without a rally / with a Heart rally whenever ready:
+  Driftwood 63 / 62%, Coral 47 / 42%, Pinecrest 28 / 19%, Caldera 19 / 18%. (M3 was 87 / 93 / 57 / 36% with a Heart rally.)
+  The rally is now a finisher, not a shortcut. The short and weak presets and a single craft of 4 raptors no longer win because of it.
+- **Rally ignores sea taps.** A tap on water, off the isle or on empty ground is refused (`Battle.WhyNotRally`). It does not
+  spend the cooldown, and a forged log input is refused on replay too.
+- **Shore numbers follow the beach.** Rings go anticlockwise from the north: north beach east to west, west beach north to
+  south, south beach west to east, east beach south to north (`IsleLayout.ShoreNumbers`). Caldera's numbers no longer jump
+  between the west and east beaches.
+- **Every isle has a red ring.** A shore is also graded red when it is clearly the isle's worst, at least 5 points under the
+  median survival (`Balance.WorstShoreGapPct`). Driftwood's shore 6 is red (80% vs a median of 87%).
+- **Deploy layout.** The camera frames every ring above the deploy info row (zoom-out limit is now 74, so a phone fits them all), so south-shore badges and rings take clicks on
+  desktop and phone. The tray reads `CRAFT a/4 · THIS CRAFT b/4 · SPACE x/y (N DINOS)` (flock *space* vs dino *count*).
+  Locked Raptor/Ankylo train buttons say why ("BUILD A WORKSHOP" or "WORKSHOP LV2"). The "Leave this raid?" toast is cleared on Home.
+- **Battle mix.** The peck hit and hedge crunch clips were reshaped: +3 dB presence at 2.8 kHz, +4 dB, then a look-ahead
+  limiter, so `tower_peck` peaks at -3.1 dBTP and `spike_hedge_crunch` at -4.5 dBTP. Peck-shot, fan and boulder volumes came down
+  (0.7 / 0.75 / 0.7 / 0.8). Only one landing call plays per 0.15 s, because a full craft landing stacked four calls past 0 dBFS.
+  `python3 Tools/qa/battle_mix.py` renders a battle segment from a real sim event timeline and measures it. Per hit, the
+  400 ms level of the peck hit went from +3.7 to +7.5 dB over the bed and the hedge crunch from +3.9 to +7.4 dB
+  (K-weighted: +6.4 to +10.2 LU and +7.1 to +10.7 LU). Mix true peak stays at or below -1.4 dBTP on every isle, with the
+  bed unchanged. This was an analysed check of rendered clips, not a listening test. Note: in the current isles,
+  paths always go around hedges (`HedgePathPenalty` 140), so the crunch rarely plays.
+
 ## M3: fun pass
 
 - **Gentle first isle, then a ramp.** Each isle has a Roost Heart HP and a defense damage scale (`IsleInfo.DefensePct`):
@@ -14,17 +41,17 @@ Engine: **Unity 6000.3.26f1**, WebGL target, built-in render pipeline, legacy In
 - **Deploy hints.** Each shore ring is coloured by a *measured* landing grade (`IsleInfo.Landings`). Green means at least 85%
   of a craft's dinos are still up 20 s after landing, over random full-flock plans (`Balance.LandingSurvival`); red means
   under 70%. A test re-measures the grades so they can't drift from the layouts. Rings are numbered 1..N in order along
-  the beaches (west beach north to south, then south beach west to east), and craft pills show the same shore number.
+  the beaches (M4: anticlockwise from the north, see above), and craft pills show the same shore number.
   Every defense shows a tag with its range in tiles and its threat (e.g. "PECK 4.5 · 1 at a time"), plus its dashed
   range ring. A legend pill above the tray explains the ring colours and never blocks a tap on a ring.
 - **Readable losses.** The result screen says why you lost (`Sim/Insight.cs`): "Your craft at shore 3 landed into a Peck
   Tower and a Boulder Nest.", "Ran out of time: the Roost Heart still had 46% left.", or "Boulder Nests knocked out 6 of
   your 10 dinos.". It always adds one tip, and it shows the elapsed raid time.
 - **Rally Call (the one mid-battle action).** Tap or click the isle, or press `E` for the Roost Heart. The whole flock
-  sprints (x1.4) at the structure nearest that point for 5 s. It is ready 5 s after landing and recharges for 25 s.
+  sprints at the structure nearest that point (M3: x1.4 for 5 s, ready 5 s after landing, 25 s recharge; M4 values above).
   It is deterministic: every rally is a tick-stamped input in `Battle.Inputs` (`InputLog`, e.g. `112:R:15500,9500`),
   applied at the start of a tick, and in the state hash. `new Battle(isle, plan, roster, log)` replays a log tick for tick.
-  Rallying the Heart roughly doubles the win rate on the harder isles (harness: 87 / 93 / 57 / 36%).
+  In M3, rallying the Heart roughly doubled the win rate (87 / 93 / 57 / 36%). M4 removed that (see above).
 - **Feel.** The raid clock is 2:30 and winning plans take about 1:45-2:00. Hits punch harder, sparks are bigger,
   structure kills shake the camera, and the battle music sits under the combat SFX (levels below).
 - **Touch.** In WebGL, taps are judged on the browser's clock: `Plugins/WebGL/DwTouch.jslib` timestamps touches with
@@ -70,7 +97,7 @@ Engine: **Unity 6000.3.26f1**, WebGL target, built-in render pipeline, legacy In
 | Add dino | `1`-`4` or the card `+` | Tap card / `+` |
 | Undo dino / pull craft | Backspace / Delete, or `-` | `-` |
 | Start | Space, Enter or **START** (refusals shake START and explain why) | Tap **START** |
-| Rally Call (mid-battle) | Click a target, or `E` for the Roost Heart | Tap a target |
+| Rally Call (mid-battle) | Click a defense or structure, or `E` for the Roost Heart once half its defenses are down; sea clicks are ignored | Tap a target |
 | Pause / spectate speed | P or Esc / F (x1, x2; resets to x1 each raid) | Pause and x2 buttons |
 | Leave deployment | `H` / Esc / **HOME**, then press again to confirm | Tap **HOME** twice |
 | Result | `R` retry, `H` / Esc home (Space/Enter are ignored so mashing can't skip it) | **RETRY** / **HOME** |
@@ -128,7 +155,8 @@ Every Unity launch on the shared box must be guarded: `pgrep -x Unity` must be e
 - Browser smoke: serve both builds, then `SHIP=http://localhost:8813/ NODE_PATH=<puppeteer-core dir> node Tools/qa/webgl_smoke.mjs http://localhost:8814/ <shotDir>`.
   It checks that the shipped build ignores `?qa`. On the QA build it covers:
   - the desktop flow (build, map, refused START, a hand-built plan with hints, pause, win, mashing, camera reset, home, unlock)
-  - a click Rally that replays to the same hash
+  - a click Rally that replays to the same hash, plus refused sea and guarded-Heart taps that keep the cooldown (M4)
+  - M4 deploy checks: every ring above the info row, south-shore badges clickable (desktop and phone), ring order, red rings, wording, Home toast
   - the touch flow with 300 ms presses (taps, drag, pinch, re-centre, start, retry, confirmed HOME)
   - a 844x390 phone viewport (bigger UI, tap to Rally, portrait overlay + pause)
   - per-isle hashes and loss reasons

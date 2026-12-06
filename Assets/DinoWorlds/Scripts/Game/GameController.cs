@@ -272,6 +272,7 @@ namespace DinoWorlds.Game
         {
             if (!Game.ReturnHome()) return false;
             Paused = false; SpectateSpeed = 1; _leaveArmedUntil = -1f;
+            _toast = ""; _toastT = 0f;   // M4: "Leave this raid?" (or any raid toast) must not follow you home
             _resultFor = -1; _noteFor = -1;   // the next raid's result text is rebuilt (Attempts restarts at 1)
             _gate.Hide();
             ClearBattleViews();
@@ -313,25 +314,29 @@ namespace DinoWorlds.Game
                 _rig.Bounds = Framing.Land(isle, 1.5f);
                 var focus = new Vector3(isle.Width * 0.5f, 0, isle.Height * 0.5f + 0.6f);
                 _rig.ResetView(focus, 38f);
-                // every shore ring (and its badge) must sit between the title plate and the tray: nudge, then zoom out if needed
+                // every shore ring (its whole tap area) and its badge must sit between the title plate and the tray's info row
+                // (M4: the south rings used to slip under the info row / REMOVE CRAFT button, so taps there missed): nudge, then zoom out
                 float u = UiScale;
-                float trayTop = Screen.height - (TrayHeight + (Compact ? 48f : 64f)) * u;
+                float infoTop = DeployInfoRowTop(u) - 6f * u;
                 float top = (Compact ? 56f : 82f) * u + 50f * u;
-                for (int guard = 0; guard < 120; guard++)
+                int lastDir = 0;   // agy M4: a 0.25 nudge can flip "too low" into "too high" forever; when the nudge reverses, zoom out instead
+                for (int guard = 0; guard < 160; guard++)
                 {
                     float lowest = 0, highest = float.MaxValue, left = float.MaxValue, right = 0;
                     for (int i = 0; i < isle.ShoreSlots.Length; i++)
                     {
                         var sp = SlotScreenPoint(i);
-                        lowest = Mathf.Max(lowest, sp.y); highest = Mathf.Min(highest, sp.y);
+                        var sl = isle.ShoreSlots[i];
+                        float ringLow = GuiPoint(Toy.TileCenter(sl.X, sl.Y) + new Vector3(0, 0, -SlotTapRadius)).y;   // south edge of the tap area
+                        lowest = Mathf.Max(lowest, Mathf.Max(sp.y, ringLow)); highest = Mathf.Min(highest, sp.y);
                         left = Mathf.Min(left, sp.x); right = Mathf.Max(right, sp.x);
                     }
-                    bool low = lowest > trayTop, high = Compact && highest < top, side = Compact && (left < 24f * u || right > Screen.width - 24f * u);   // desktop framing unchanged from M2
+                    bool low = lowest > infoTop, high = highest < top, side = left < 24f * u || right > Screen.width - 24f * u;
                     if (!low && !high && !side) break;
                     float dist = _rig.Distance;
-                    if ((low && high) || side) { if (dist >= Framing.MaxDistance - 0.01f) break; dist += 1f; }
-                    else if (low) focus.z -= 0.25f;
-                    else focus.z += 0.25f;
+                    int dir = low ? -1 : high ? 1 : 0;
+                    if ((low && high) || side || (dir != 0 && lastDir != 0 && dir != lastDir)) { if (dist >= Framing.MaxDistance - 0.01f) break; dist += 1f; lastDir = 0; }
+                    else { focus.z += 0.25f * dir; lastDir = dir; }
                     _rig.ResetView(focus, dist);
                 }
                 if (QaMode) QaLogSlots();
@@ -459,7 +464,10 @@ namespace DinoWorlds.Game
         // M3 goal 5: the battle bed sits under the combat SFX. Measured with Tools/qa/audio_levels.py (loudest 100 ms of each clip
         // at its in-game volume vs the battle loop's RMS): before, peck hits -8.2 dB and hedge crunch -4.2 dB under the bed.
         public const float BattleMusicVolume = 0.25f;
-        public const float PeckShotVolume = 1f, PeckHitVolume = 1f, HedgeVolume = 1f, FanVolume = 0.9f, BoulderShotVolume = 0.8f, BoulderHitVolume = 0.9f;
+        const float LandingCallGap = 0.15f;
+        float _lastLandingCall = -1f;
+        // M4 mix: peck hit + hedge crunch clips were reshaped (+3 dB presence, +4 dB, limited); the shot/launch layers came down so busy fights stay under -1 dBTP
+        public const float PeckShotVolume = 0.7f, PeckHitVolume = 1f, HedgeVolume = 1f, FanVolume = 0.75f, BoulderShotVolume = 0.7f, BoulderHitVolume = 0.8f;
 
         void StartWhenLoaded(AudioSource src, AudioClip clip)
         {
@@ -577,7 +585,8 @@ namespace DinoWorlds.Game
                     {
                         var u = b.Units[e.Source];
                         if (u.SpawnTick == Rules.LandingDelayTicks) Sfx(Sound.CraftSplash, 0.12f, 1f);
-                        SpeciesCall(u.Kind, 0.3f, 0.75f);
+                        // M4 mix: one landing call per 0.15 s across species (a full craft landing stacked 4 calls + splash past 0 dBFS)
+                        if (Time.unscaledTime - _lastLandingCall >= LandingCallGap) { _lastLandingCall = Time.unscaledTime; SpeciesCall(u.Kind, 0.3f, 0.75f); }
                         break;
                     }
                 }
@@ -606,8 +615,16 @@ namespace DinoWorlds.Game
                 Toast(b.Tick < Rules.LandingDelayTicks + Rules.RallyFirstTicks ? "Rally is ready a moment after the flock lands." : "Rally recharging: " + left + " s.");
                 return false;
             }
-            int mx = Mathf.RoundToInt(x * 1000f), my = Mathf.RoundToInt(z * 1000f);
-            mx = Mathf.Clamp(mx, 0, Session.Isle.Width * 1000 - 1); my = Mathf.Clamp(my, 0, Session.Isle.Height * 1000 - 1);
+            int mx = Mathf.FloorToInt(x * 1000f), my = Mathf.FloorToInt(z * 1000f);   // M4: no clamping: a sea tap stays in the sea
+            var why = b.WhyNotRally(mx, my);
+            if (why != RallyRefusal.None)
+            {
+                // refused taps never spend the cooldown
+                if (QaMode) Debug.Log("DW:RALLY-REFUSED " + why + " tick=" + b.Tick + " at=" + mx + "," + my);
+                if (why == RallyRefusal.HeartGuarded) Toast("The Heart is guarded: knock out " + b.DefensesBeforeHeartRally + " more " + (b.DefensesBeforeHeartRally == 1 ? "defense" : "defenses") + ", then rally onto it.");
+                else if (why == RallyRefusal.OffLand) Toast("Tap land or a defense to rally: the sea doesn't count.");
+                return false;
+            }
             if (!Session.Rally(mx, my)) return false;
             if (QaMode) Debug.Log("DW:RALLY-QUEUED tick=" + b.Tick + " at=" + mx + "," + my);
             return true;
@@ -659,8 +676,39 @@ namespace DinoWorlds.Game
             for (int i = 0; i < Session.Isle.ShoreSlots.Length; i++)
             {
                 var p = SlotScreenPoint(i);
-                Debug.Log("DW:SLOT " + i + " " + (p.x / Screen.width).ToString("0.0000", CultureInfo.InvariantCulture) + " " + (p.y / Screen.height).ToString("0.0000", CultureInfo.InvariantCulture));
+                var sl = Session.Isle.ShoreSlots[i];
+                float ringLow = GuiPoint(Toy.TileCenter(sl.X, sl.Y) + new Vector3(0, 0, -SlotTapRadius)).y;
+                Debug.Log("DW:SLOT " + i + " " + (p.x / Screen.width).ToString("0.0000", CultureInfo.InvariantCulture) + " " + (p.y / Screen.height).ToString("0.0000", CultureInfo.InvariantCulture)
+                          + " n=" + Session.Isle.ShoreNumber(i) + " grade=" + Session.Isle.Info.Landings[i] + " low=" + (ringLow / Screen.height).ToString("0.0000", CultureInfo.InvariantCulture)
+                          + " info=" + (DeployInfoRowTop(UiScale) / Screen.height).ToString("0.0000", CultureInfo.InvariantCulture));
             }
+        }
+
+        /// <summary>M4 smoke: on-screen points of every defense and of open sea (3x3 water), for rally and sea-tap checks.</summary>
+        void QaLogTargets(Battle battle)
+        {
+            string F(float v) { return v.ToString("0.0000", CultureInfo.InvariantCulture); }
+            for (int id = 0; id < battle.Structures.Length; id++)
+            {
+                var st = battle.Structures[id];
+                if (!st.Alive || !Rules.IsDefense(st.Def.Kind)) continue;
+                var p = GuiPoint(Toy.World(st.CenterX, st.CenterY));
+                if (p.x > 0 && p.x < Screen.width && p.y > 0 && p.y < Screen.height) Debug.Log("DW:DEF " + id + " " + st.Def.Kind + " " + F(p.x / Screen.width) + " " + F(p.y / Screen.height));
+            }
+            var isle = battle.Isle; float best = float.MaxValue; Vector2 sea = Vector2.zero;
+            for (int y = 1; y < isle.Height - 1; y++)
+                for (int x = 1; x < isle.Width - 1; x++)
+                {
+                    bool open = true;
+                    for (int dy = -1; dy <= 1 && open; dy++) for (int dx = -1; dx <= 1 && open; dx++) open = isle.At(x + dx, y + dy) == TileKind.Water;
+                    if (!open) continue;
+                    var p = GuiPoint(Toy.TileCenter(x, y));
+                    float fx = p.x / Screen.width, fy = p.y / Screen.height;
+                    if (fx < 0.1f || fx > 0.9f || fy < 0.15f || fy > 0.7f) continue;
+                    float d = Mathf.Abs(fx - 0.5f) + Mathf.Abs(fy - 0.42f);
+                    if (d < best) { best = d; sea = new Vector2(fx, fy); }
+                }
+            if (best < float.MaxValue) Debug.Log("DW:SEA " + F(sea.x) + " " + F(sea.y));
         }
 
         void QaLogs()
@@ -669,7 +717,7 @@ namespace DinoWorlds.Game
             if (Game.Screen != _lastScreen)
             {
                 _lastScreen = Game.Screen;
-                Debug.Log("DW:SCREEN " + Game.Screen + (Game.Screen == GameScreen.Raid ? " isle=" + Game.IsleId : ""));
+                Debug.Log("DW:SCREEN " + Game.Screen + (Game.Screen == GameScreen.Raid ? " isle=" + Game.IsleId : "") + " toast=" + (_toastT > 0 && !string.IsNullOrEmpty(_toast) ? _toast.Replace(' ', '_') : "-"));
                 if (Game.Screen != GameScreen.Raid) _lastPhase = (RaidPhase)255;
             }
             ulong econ = Game.Roost.Hash();
@@ -696,6 +744,7 @@ namespace DinoWorlds.Game
                 {
                     var hp = GuiPoint(Toy.World(battle.Heart.CenterX, battle.Heart.CenterY));
                     Debug.Log("DW:HEART " + (hp.x / Screen.width).ToString("0.0000", CultureInfo.InvariantCulture) + " " + (hp.y / Screen.height).ToString("0.0000", CultureInfo.InvariantCulture));
+                    QaLogTargets(battle);
                 }
                 if (Session.Phase == RaidPhase.Deploy && _autoStart) { _autoStart = false; StartRaid(); }
             }

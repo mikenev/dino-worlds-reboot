@@ -207,6 +207,9 @@ namespace DinoWorlds.Sim
     /// <summary>The one mid-battle action (M3): Rally Call pulls the whole flock onto the structure nearest a point.</summary>
     public enum InputKind : byte { Rally }
 
+    /// <summary>Why a rally tap was refused (M4: refused taps never spend the cooldown).</summary>
+    public enum RallyRefusal : byte { None, NotReady, OffLand, NoTarget, HeartGuarded }
+
     /// <summary>A player input, stamped with the sim tick it takes effect on. A battle is fully reproduced by
     /// (layout, deployment, roster, input log).</summary>
     public struct BattleInput
@@ -425,9 +428,7 @@ namespace DinoWorlds.Sim
         /// Refused while cooling down, before the craft land, after the end, or when replaying.</summary>
         public bool Rally(int x, int y)
         {
-            if (!RallyReady || _pendingSet) return false;
-            if (x < 0 || y < 0 || x >= Isle.Width * 1000 || y >= Isle.Height * 1000) return false;
-            if (NearestStructureTo(x, y) < 0) return false;
+            if (_pendingSet || WhyNotRally(x, y) != RallyRefusal.None) return false;
             _pending = new BattleInput { Kind = InputKind.Rally, X = x, Y = y };
             _pendingSet = true;
             return true;
@@ -436,8 +437,8 @@ namespace DinoWorlds.Sim
         void ApplyInput(BattleInput inp)
         {
             if (Tick < RallyReadyTick) return;                 // a log can't cheat the cooldown
+            if (TapRefusal(inp.X, inp.Y) != RallyRefusal.None) return;   // ...or rally from the sea / onto a guarded Heart
             int target = NearestStructureTo(inp.X, inp.Y);
-            if (target < 0) return;
             Inputs.Add(inp);
             RallyTarget = target; RallyX = inp.X; RallyY = inp.Y;
             RallyUntil = Tick + Rules.RallyTicks;
@@ -457,6 +458,46 @@ namespace DinoWorlds.Sim
             path.Clear();
             return _pf.Find(fromTile, _blocked, _penalty, _goal, path);
         }
+
+        /// <summary>Why a live rally at (x, y) would be refused right now; None means it would be accepted.</summary>
+        public RallyRefusal WhyNotRally(int x, int y)
+        {
+            if (!RallyReady) return RallyRefusal.NotReady;
+            return TapRefusal(x, y);
+        }
+
+        /// <summary>M4: only a tap on a land tile counts (sea, beyond the isle: ignored), it rallies onto the nearest
+        /// structure, and the Roost Heart only once enough of its defenses are down.</summary>
+        RallyRefusal TapRefusal(int x, int y)
+        {
+            if (x < 0 || y < 0 || x >= Isle.Width * 1000 || y >= Isle.Height * 1000) return RallyRefusal.OffLand;
+            if (Isle.At(x / 1000, y / 1000) == TileKind.Water) return RallyRefusal.OffLand;
+            int target = NearestStructureTo(x, y);
+            if (target < 0) return RallyRefusal.NoTarget;
+            if (target == HeartId && HeartGuarded) return RallyRefusal.HeartGuarded;
+            return RallyRefusal.None;
+        }
+
+        /// <summary>Defenses still to knock out before the Heart answers a rally (0 = open).</summary>
+        public int DefensesBeforeHeartRally
+        {
+            get
+            {
+                int all = 0, down = 0;
+                for (int s = 0; s < Structures.Length; s++)
+                {
+                    if (!Rules.IsDefense(Structures[s].Def.Kind)) continue;
+                    all++; if (!Structures[s].Alive) down++;
+                }
+                int need = (all * Rules.RallyHeartOpensAtDefensesDownPct + 99) / 100;
+                return Math.Max(0, need - down);
+            }
+        }
+
+        public bool HeartGuarded { get { return DefensesBeforeHeartRally > 0; } }
+
+        /// <summary>The structure a rally at (x, y) would pull the flock onto (-1: none).</summary>
+        public int RallyTargetAt(int x, int y) { return NearestStructureTo(x, y); }
 
         int NearestStructureTo(int x, int y)
         {

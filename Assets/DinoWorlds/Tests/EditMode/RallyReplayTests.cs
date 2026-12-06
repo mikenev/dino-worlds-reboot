@@ -9,14 +9,27 @@ namespace DinoWorlds.Tests
     {
         static Battle Strong(int isle) { var e = T.P(isle, "strong"); return new Battle(IsleLayout.ById(isle), e.Plan, e.Roster); }
 
-        /// <summary>Rally on the heart whenever ready, plus one call at a fixed tick; returns per-tick hashes.</summary>
+        static readonly int FirstReady = Rules.LandingDelayTicks + Rules.RallyFirstTicks;
+
+        /// <summary>Centre of the first live defense (a valid rally point on land).</summary>
+        public static StructureState FirstDefense(Battle b)
+        {
+            foreach (var st in b.Structures) if (st.Alive && Rules.IsDefense(st.Def.Kind)) return st;
+            return null;
+        }
+
+        /// <summary>One call at a fixed tick, then whenever ready: the Heart once it opens, else the first live defense.</summary>
         static List<ulong> PlayLive(Battle b, int extraAt, int ex, int ey)
         {
             var hashes = new List<ulong>();
             while (!b.Finished)
             {
                 if (b.Tick == extraAt) b.Rally(ex, ey);
-                else if (b.RallyReady && b.Tick > extraAt) b.Rally(b.Heart.CenterX, b.Heart.CenterY);
+                else if (b.RallyReady && b.Tick > extraAt)
+                {
+                    if (!b.HeartGuarded) b.Rally(b.Heart.CenterX, b.Heart.CenterY);
+                    else { var d = FirstDefense(b); if (d != null) b.Rally(d.CenterX, d.CenterY); }
+                }
                 b.Step();
                 hashes.Add(b.StateHash());
             }
@@ -29,7 +42,8 @@ namespace DinoWorlds.Tests
             for (int isle = 0; isle < IsleLayout.IsleCount; isle++)
             {
                 var live = Strong(isle);
-                var liveHashes = PlayLive(live, 80, 15000, 12000);
+                var d0 = FirstDefense(live);
+                var liveHashes = PlayLive(live, FirstReady + 3, d0.CenterX + 300, d0.CenterY - 200);
                 Assert.Greater(live.Inputs.Count, 1, "isle " + isle + " recorded rallies");
                 var e = T.P(isle, "strong");
                 var replay = new Battle(IsleLayout.ById(isle), e.Plan, e.Roster, live.Inputs);
@@ -45,7 +59,8 @@ namespace DinoWorlds.Tests
         public void InputLogRoundTripsThroughTextAndReplaysToTheSameHash()
         {
             var live = Strong(0);
-            PlayLive(live, 60, 9000, 9000);
+            var d0 = FirstDefense(live);
+            PlayLive(live, FirstReady, d0.CenterX, d0.CenterY);
             string text = InputLog.Format(live.Inputs);
             StringAssert.Contains(":R:", text);
             var parsed = InputLog.Parse(text);
@@ -63,12 +78,14 @@ namespace DinoWorlds.Tests
             var plain = Strong(0); plain.RunToEnd();
             var b = Strong(0);
             while (!b.RallyReady) b.Step();
-            Assert.IsTrue(b.Rally(b.Heart.CenterX + 200, b.Heart.CenterY - 300));
-            Assert.IsFalse(b.Rally(b.Heart.CenterX, b.Heart.CenterY), "one call at a time");
+            var d = FirstDefense(b);
+            int id = System.Array.IndexOf(b.Structures, d);
+            Assert.IsTrue(b.Rally(d.CenterX + 200, d.CenterY - 300));
+            Assert.IsFalse(b.Rally(d.CenterX, d.CenterY), "one call at a time");
             b.Step();
-            Assert.AreEqual(b.HeartId, b.RallyTarget);
+            Assert.AreEqual(id, b.RallyTarget);
             Assert.IsTrue(b.Rallying);
-            foreach (var u in b.Units) if (u.Alive) Assert.AreEqual(b.HeartId, u.Target, "unit " + u.Id + " answers the call");
+            foreach (var u in b.Units) if (u.Alive) Assert.AreEqual(id, u.Target, "unit " + u.Id + " answers the call");
             b.RunToEnd();
             Assert.AreNotEqual(plain.StateHash(), b.StateHash());
         }
@@ -77,10 +94,12 @@ namespace DinoWorlds.Tests
         public void RallyHasACooldownAndCannotBeCheatedByALog()
         {
             var b = Strong(0);
-            Assert.IsFalse(b.Rally(5000, 5000), "not before the flock has landed");
+            var d = FirstDefense(b);
+            int dx = d.CenterX, dy = d.CenterY;
+            Assert.IsFalse(b.Rally(dx, dy), "not before the flock has landed");
             while (!b.RallyReady) b.Step();
-            Assert.AreEqual(Rules.LandingDelayTicks + Rules.RallyFirstTicks, b.Tick);
-            Assert.IsTrue(b.Rally(5000, 5000)); b.Step();
+            Assert.AreEqual(FirstReady, b.Tick);
+            Assert.IsTrue(b.Rally(dx, dy)); b.Step();
             int used = b.Tick;
             Assert.IsFalse(b.RallyReady);
             Assert.AreEqual(Rules.RallyCooldownTicks, b.RallyCooldownLeft);
@@ -90,32 +109,45 @@ namespace DinoWorlds.Tests
             var e = T.P(0, "strong");
             var forged = new List<BattleInput>
             {
-                new BattleInput { Tick = 20, Kind = InputKind.Rally, X = 5000, Y = 5000 },   // before landing + 5 s: ignored
-                new BattleInput { Tick = 60, Kind = InputKind.Rally, X = 5000, Y = 5000 },   // first legal call
-                new BattleInput { Tick = 61, Kind = InputKind.Rally, X = 9000, Y = 9000 },   // inside the cooldown: ignored
+                new BattleInput { Tick = 20, Kind = InputKind.Rally, X = dx, Y = dy },              // before the first call is ready: ignored
+                new BattleInput { Tick = FirstReady, Kind = InputKind.Rally, X = dx, Y = dy },      // first legal call
+                new BattleInput { Tick = FirstReady + 1, Kind = InputKind.Rally, X = dx, Y = dy },  // inside the cooldown: ignored
             };
             var r = new Battle(IsleLayout.ById(0), e.Plan, e.Roster, forged); r.RunToEnd();
             Assert.AreEqual(1, r.Inputs.Count);
-            Assert.AreEqual(60, r.Inputs[0].Tick);
+            Assert.AreEqual(FirstReady, r.Inputs[0].Tick);
             Assert.IsFalse(r.Rally(1000, 1000), "a replay takes no live input");
             Assert.Throws<System.ArgumentException>(() => new Battle(IsleLayout.ById(0), e.Plan, e.Roster,
                 new List<BattleInput> { new BattleInput { Tick = 50 }, new BattleInput { Tick = 40 } }));
         }
 
         [Test]
-        public void AWellAimedRallyTurnsATimeoutIntoAWin()
+        public void AHeartRallyNoLongerTurnsTheShortPresetsTimeoutIntoAWin()
         {
+            // M3's x1.4 / 5 s / 25 s rally on the Heart won this; M4 guards the Heart until half its defenses are down
             var e = T.P(0, "short");
             var plain = new Battle(IsleLayout.ById(0), e.Plan, e.Roster); plain.RunToEnd();
             Assert.AreEqual(Outcome.LoseTimeUp, plain.Outcome);
-            var b = new Battle(IsleLayout.ById(0), e.Plan, e.Roster);
-            while (!b.Finished) { if (b.RallyReady) b.Rally(b.Heart.CenterX, b.Heart.CenterY); b.Step(); }
-            Assert.AreEqual(Outcome.Win, b.Outcome, "rallying the heart breaks the stalemate");
-            Assert.Less(b.Tick, plain.Tick);
+            var b = Balance.PlayHeartRally(IsleLayout.ById(0), e.Plan, e.Roster);
+            Assert.AreNotEqual(Outcome.Win, b.Outcome, "a rally must not carry a plan that cannot reach the Heart");
         }
 
-        [TestCase(0, "short", "63:R:19975,13970", "3e0c4d78a64378a5", Outcome.Win)]    // desktop click, WebGL smoke 2026-12-03
-        [TestCase(0, "strong", "91:R:20001,14000", "efadf289a448125b", Outcome.Win)]  // phone tap, WebGL smoke 2026-12-03
+        [TestCase(0, "short", "63:R:19975,13970")]    // M3 desktop click on the Heart, WebGL smoke 2026-12-03
+        [TestCase(0, "strong", "91:R:20001,14000")]   // M3 phone tap on the Heart
+        public void M3HeartRallyLogsAreRefusedUnderTheM4Rules(int isle, string preset, string log)
+        {
+            // too early for the 10 s first call, and the Heart is guarded at that point: the replay applies nothing
+            var e = Presets.Find(isle, preset).Value;
+            var plain = new Battle(IsleLayout.ById(isle), e.Plan, e.Roster); plain.RunToEnd();
+            var b = new Battle(IsleLayout.ById(isle), e.Plan, e.Roster, InputLog.Parse(log));
+            b.RunToEnd();
+            Assert.AreEqual(0, b.Inputs.Count);
+            Assert.AreEqual(plain.Outcome, b.Outcome);
+        }
+
+        [TestCase(0, "short", "147:R:17477,17461", "1b0d8925b56ecbd5", Outcome.LoseWipedOut)]   // M4 desktop click on a Peck Tower, WebGL smoke 2026-12-06
+        [TestCase(0, "short", "152:R:17477,17461", "13966aa08846b149", Outcome.LoseWipedOut)]   // same click, an earlier run (browser tick differs)
+        [TestCase(0, "strong", "221:R:17497,17497", "f1f8c39a6e69669f", Outcome.Win)]            // M4 phone tap on a Peck Tower
         public void RalliesRecordedInTheBrowserReplayToTheBrowsersHash(int isle, string preset, string log, string hash, Outcome outcome)
         {
             var e = Presets.Find(isle, preset).Value;
