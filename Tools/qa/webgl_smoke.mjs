@@ -1,8 +1,10 @@
-// M3/M4 WebGL smoke test: the shipped build ignores ?qa; on the QA build (DW_QA): desktop flow with deploy hints, a mid-battle
+// M3/M4/M5 WebGL smoke test: the shipped build ignores ?qa; on the QA build (DW_QA): desktop flow with deploy hints, a mid-battle
 // Rally that replays to the same hash, readable loss reasons, real-clock touch taps, a phone-sized layout, and per-isle
 // determinism against the pure sim's hashes. M4: refused sea / guarded-Heart rallies keep the cooldown, every ring sits above
 // the deploy info row and south-shore badges take clicks (desktop + phone), beach-order numbers, a red ring on every isle,
-// the train-card lock text, and no leftover "Leave this raid?" toast at home.
+// the train-card lock text, and no leftover "Leave this raid?" toast at home. M5: focus fire (a defense tap focuses it and the
+// FOCUS FIRE marker shows), an empty-land tap still rallies around the point, a real mouse click on a number badge places a
+// craft, tower tags do not overlap, the storage-full warning shows in the HUD.
 // Usage: NODE_PATH=<dir with puppeteer-core> node Tools/qa/webgl_smoke.mjs [qaBaseUrl] [shotDir]   (SHIP=<shipped build url>)
 // Needs Chrome at /usr/bin/google-chrome (override with CHROME). Exits non-zero on any failure.
 import { createRequire } from 'module';
@@ -130,6 +132,19 @@ function slotInfo(ctx, from) {
   }
   return m;
 }
+// DW:SLOT ... badge=fx,fy : where the number badge floats above its ring
+function badgePoint(ctx, from, slot) {
+  for (let i = from; i < ctx.logs.length; i++) {
+    const m = new RegExp(`^DW:SLOT ${slot} .* badge=([\\d.]+),([\\d.]+)`).exec(ctx.logs[i]);
+    if (m) return { fx: +m[1], fy: +m[2] };
+  }
+  return { fx: 0, fy: 0 };
+}
+function checkTags(ctx, from, name) {
+  const t = ctx.logs.slice(from).filter((l) => /^DW:TAGS /.test(l)).pop() || '';
+  const m = /n=(\d+) overlap=(\d+) h=(\d+) dist=(\d+)/.exec(t);
+  check(`${name}: tower tags do not overlap and are not tiny`, !!m && +m[1] > 0 && +m[2] === 0 && +m[3] >= 20, t || 'no DW:TAGS');
+}
 // M4 deploy checks: every ring clears the info row; numbers 1..N run anticlockwise round the isle (screen: north is up)
 function checkRings(ctx, from, name) {
   const si = slotInfo(ctx, from);
@@ -246,15 +261,17 @@ if (run('desktop')) {
   await buildPlan(ctx, 'click', [[0, 'AVV'], [1, 'AVV'], [2, 'AVV']], n);
   await sleep(600);
   const si = checkRings(ctx, deployFrom, 'desktop');
+  checkTags(ctx, deployFrom, 'desktop');
   check('desktop: Driftwood shows a red (risky) ring', [...si.values()].some((v) => v.grade === 'R'), [...si.values()].map((v) => v.n + v.grade).join(' '));
   await shot(ctx, 'hints');
   // M4: the south-shore badges used to sit under the info row; click the lowest one (and badge 9) and expect a 4th craft
-  for (const want of ['lowest', 9]) {
+  for (const [want, where] of [['lowest', 'ring'], [9, 'ring'], ['lowest', 'badge'], [9, 'badge'], [1, 'badge']]) {
     const e = [...si.entries()].sort((a, b) => (want === 'lowest' ? b[1].fy - a[1].fy : Math.abs(a[1].n - want) - Math.abs(b[1].n - want)))[0];
     const k = ctx.logs.length;
-    await click(ctx, e[1].fx, e[1].fy);
+    const bx = badgePoint(ctx, deployFrom, e[0]);
+    if (where === 'badge') await click(ctx, bx.fx, bx.fy); else await click(ctx, e[1].fx, e[1].fy);   // real puppeteer mouse down/up
     const got = await waitLog(ctx, /^DW:UI raid\.craft3 /, 4000, k);
-    check(`desktop: clicking south-shore badge ${e[1].n} (${want}) places a craft`, !!got, `slot${e[0]} at ${e[1].fx},${e[1].fy}`);
+    check(`desktop: a real mouse click on ${where === 'badge' ? 'the number badge of' : 'the ring of'} shore ${e[1].n} (${want}) places a craft`, !!got, `slot${e[0]} at ${where === 'badge' ? bx.fx + ',' + bx.fy : e[1].fx + ',' + e[1].fy}`);
     await sleep(300);
     if (got) { await button(ctx, 'raid.pull'); await sleep(500); }
   }
@@ -382,13 +399,15 @@ if (run('rally')) {
   let n = ctx.logs.length;
   for (let tries = 0; tries < 4; tries++) { await key(ctx, 'Space'); if (await waitLog(ctx, /^DW:PHASE Battle/, 6000, n)) break; }
   const r = await rallyM4(ctx, 'click', n, 'rally');
+  const fm = await waitLog(ctx, /^DW:FOCUS-MARKER/, 4000, n);
+  check('rally: the FOCUS FIRE marker shows on the tapped tower', /kind=PeckTower/.test(fm || ''), fm || 'no marker');
   await sleep(700);
-  await shot(ctx, 'rally');
+  await shot(ctx, 'focus-fire');
   const res = await waitLog(ctx, /^DW:RESULT/, 240000, n);
   rallyInputs = field(res, 'inputs'); rallyHash = field(res, 'hash');
   check('rally: the result logs the tick-stamped input', !!rallyInputs && rallyInputs !== '-' && /^\d+:R:\d+,\d+/.test(rallyInputs), res || 'no result');
-  check('rally: a rally no longer turns the Driftwood timeout preset into a win', !!res && field(res, 'outcome') !== 'Win', field(res, 'outcome') || '');
-  console.log(`  M4BROWSER rally log: inputs=${rallyInputs} outcome=${field(res, 'outcome')} hash=${rallyHash}`);
+  check('rally: a focus rally does not turn the Driftwood timeout preset into a win', !!res && field(res, 'outcome') !== 'Win', field(res, 'outcome') || '');
+  console.log(`  M5BROWSER rally log: inputs=${rallyInputs} outcome=${field(res, 'outcome')} hash=${rallyHash}`);
   noErrors(ctx, 'rally');
   await ctx.page.close();
   if (rallyInputs && rallyInputs !== '-') {
@@ -403,6 +422,52 @@ if (run('rally')) {
     noErrors(rp, 'rally replay');
     await rp.page.close();
   }
+}
+
+// ---------- 4b. M5: an empty-land tap still rallies around the point (no focus), then the cooldown is spent ----------
+if (run('rally2')) {
+  const ctx = await open('?qa&isle=0&preset=strong&speed=3&scenery=3');
+  await waitLog(ctx, /^DW:QA jump/, 90000);
+  await waitLog(ctx, /^DW:SLOT 0/, 10000);
+  await sleep(1200);
+  let n = ctx.logs.length;
+  for (let tries = 0; tries < 4; tries++) { await key(ctx, 'Space'); if (await waitLog(ctx, /^DW:PHASE Battle/, 6000, n)) break; }
+  await waitLog(ctx, /^DW:RALLY-READY/, 120000, n);
+  const land = /^DW:LAND ([\d.]+) ([\d.]+)/.exec(ctx.logs.slice(n).find((l) => /^DW:LAND /.test(l)) || '');
+  check('rally2: open land with nothing to focus is on screen', !!land, land ? land[0] : 'no DW:LAND');
+  let r = null;
+  for (let i = 0; land && i < 3 && !r; i++) { const k = ctx.logs.length; await click(ctx, +land[1], +land[2]); r = await waitLog(ctx, /^DW:RALLY tick=|^DW:RALLY-REFUSED/, 3000, k); }
+  check('rally2: an empty-land tap rallies around the point with no focus', /^DW:RALLY tick=.* target=-1 kind=None/.test(r || ''), r || 'none');
+  await sleep(600);
+  check('rally2: no FOCUS FIRE marker for a point rally', !ctx.logs.slice(n).some((l) => /^DW:FOCUS-MARKER/.test(l)));
+  await shot(ctx, 'rally-sprint');
+  const k2 = ctx.logs.length; const d = ctx.logs.slice(n).map((l) => /^DW:DEF (\d+) (\w+) ([\d.]+) ([\d.]+)/.exec(l)).filter(Boolean)[0];
+  if (d) { await click(ctx, +d[3], +d[4]); }
+  check('rally2: the cooldown is spent (a second tap does not rally)', !ctx.logs.slice(k2).some((l) => /^DW:RALLY tick=/.test(l)));
+  const res = await waitLog(ctx, /^DW:RESULT/, 240000, n);
+  check('rally2: the raid finishes and the log holds the one rally', !!res && /inputs=\d+:R:\d+,\d+( |$)/.test(res) && (res.match(/:R:/g) || []).length === 1, res || 'no result');
+  console.log(`  M5BROWSER fallback log: inputs=${field(res, 'inputs')} outcome=${field(res, 'outcome')} hash=${field(res, 'hash')} preset=strong isle=0`);
+  noErrors(ctx, 'rally2');
+  await ctx.page.close();
+}
+
+// ---------- 4c. M5: storage-full warning in the HUD ----------
+if (run('hud')) {
+  const ctx = await open('?qa&speed=4&grant=99999,0');
+  check('hud: home screen', !!(await waitLog(ctx, /^DW:UI-END Home/, 90000)));
+  const f = await waitLog(ctx, /^DW:AMBER-FULL 1/, 5000);
+  check('hud: a full Amber store shows the warning in the HUD (home)', !!f, ctx.logs.filter((l) => /^DW:ECON/.test(l)).pop() || '');
+  await sleep(1000);
+  await shot(ctx, 'home-amber-full');
+  let n = ctx.logs.length;
+  await button(ctx, 'home.raid'); await waitLog(ctx, /^DW:SCREEN Map/, 6000, n);
+  await sleep(600);
+  n = ctx.logs.length;
+  await button(ctx, 'map.isle0'); await waitLog(ctx, /^DW:SCREEN Raid isle=0/, 8000, n);
+  await sleep(1500);
+  await shot(ctx, 'deploy-amber-full');
+  noErrors(ctx, 'hud');
+  await ctx.page.close();
 }
 
 // ---------- 5. phone: landscape phone viewport, bigger UI, tap to rally ----------
@@ -426,11 +491,13 @@ if (run('phone')) {
   await buildPlan(ctx, 'tap', [[0, 'AVV'], [1, 'AVV'], [2, 'AVV']], n);
   await sleep(600);
   const si = checkRings(ctx, deployFrom, 'phone');
+  checkTags(ctx, deployFrom, 'phone');
   await shot(ctx, 'phone-deploy');
   {
     const e = [...si.entries()].find(([, v]) => v.n === 9);
     const k = ctx.logs.length;
-    if (e) await tap(ctx, e[1].fx, e[1].fy);
+    const bp = e ? badgePoint(ctx, deployFrom, e[0]) : null;
+    if (e) await tap(ctx, bp.fx, bp.fy);   // the number badge itself
     const got = e && (await waitLog(ctx, /^DW:UI raid\.craft3 /, 5000, k));
     check('phone: tapping south-shore badge 9 places a craft', !!got, e ? `slot${e[0]} at ${e[1].fx},${e[1].fy} low=${e[1].low} info=${e[1].info}` : 'no badge 9');
     await sleep(400);

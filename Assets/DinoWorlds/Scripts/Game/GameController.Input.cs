@@ -229,7 +229,9 @@ namespace DinoWorlds.Game
             if (Game.Screen != GameScreen.Raid || Session.Phase != RaidPhase.Deploy) return false;
             var p = GroundPoint(screen);
             int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.z);
-            int slot = NearestSlot(p, SlotTapWorldRadius());
+            // M5: the number badge floats above its ring, so a click on the badge itself places the craft too
+            int slot = BadgeAt(new Vector2(screen.x, Screen.height - screen.y));
+            if (slot < 0) slot = NearestSlot(p, SlotTapWorldRadius());
             if (slot < 0)
             {
                 if (Session.Isle.InBounds(x, y) && Session.Isle.At(x, y) != TileKind.Water) Toast("Landing craft can only beach on the glowing shore rings.");
@@ -250,6 +252,23 @@ namespace DinoWorlds.Game
                 Toast("Shore " + Session.Isle.ShoreNumber(slot) + ": " + (t.Rating == Insight.Landing.Good ? "GOOD" : t.Rating == Insight.Landing.Fair ? "FAIR" : "RISKY") + " landing" + (t.Total > 0 ? ", near " + Insight.DescribeCover(t.Peck, t.Fan, t.Boulder) : "") + ". Add dinos (keys 1-4).");
             }
             return true;
+        }
+
+        /// <summary>The open shore slot whose number badge contains a GUI-space point (top-left origin), else -1.</summary>
+        int BadgeAt(Vector2 gui)
+        {
+            float s = UiScale; int best = -1; float bestD = float.MaxValue;
+            for (int i = 0; i < Session.Isle.ShoreSlots.Length; i++)
+            {
+                if (Session.Plan.CraftAt(i) >= 0) continue;
+                var p = SlotScreenPoint(i);
+                var r = new Rect(p.x - 13 * s, p.y - 44 * s, 26 * s, 24 * s);
+                r.xMin -= 4 * s; r.xMax += 4 * s; r.yMin -= 4 * s; r.yMax += 4 * s;
+                if (!r.Contains(gui)) continue;
+                float d = (r.center - gui).sqrMagnitude;
+                if (d < bestD) { bestD = d; best = i; }
+            }
+            return best;
         }
 
         /// <summary>0.9 tile, or about 14 UI px when the view is zoomed far out (phones), capped so neighbouring rings never overlap.</summary>

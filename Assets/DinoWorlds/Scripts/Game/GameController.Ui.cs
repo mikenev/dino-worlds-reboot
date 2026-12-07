@@ -96,7 +96,8 @@ namespace DinoWorlds.Game
         // ---- cached strings
         readonly CachedPair _amberText = new CachedPair((a, c) => a + " / " + c);
         readonly CachedInt _shardText = new CachedInt(v => v.ToString(CultureInfo.InvariantCulture));
-        readonly CachedInt _clockText = new CachedInt(s => (s / 60) + ":" + (s % 60).ToString("00"));
+        // M5: the HUD and the result screen both show ELAPSED time against the limit ("1:23 / 2:30")
+        readonly CachedInt _clockText = new CachedInt(s => (s / 60) + ":" + (s % 60).ToString("00") + " / " + (Rules.MaxRaidTicks / Rules.TickHz / 60) + ":" + (Rules.MaxRaidTicks / Rules.TickHz % 60).ToString("00"));
         readonly CachedPair _dinosText = new CachedPair((a, b) => "DINOS " + a + "/" + b);
         readonly CachedPair _heartText = new CachedPair((hp, down) => hp + "   \u00b7   DEFENSES DOWN " + down);
         // M4: SPACE (what the craft and the flock cap count) and DINOS (heads) are named apart; "FLOCK 12/12" next to "DINOS 9/9" read like 3 went missing
@@ -254,11 +255,23 @@ namespace DinoWorlds.Game
             var roost = Game.Roost;
             float ic = r.height - 12 * s;
             Icon(new Rect(r.x + 10 * s, r.y + 6 * s, ic, ic), Art.IconAmber, Gold);
-            Label(new Rect(r.x + 16 * s + ic, r.y, r.width * 0.5f, r.height), _amberText.Get(roost.Amber, roost.AmberCap), T(18, Gold));
+            bool full = roost.Amber >= roost.AmberCap;
+            Label(new Rect(r.x + 16 * s + ic, r.y, r.width * 0.5f, r.height), _amberText.Get(roost.Amber, roost.AmberCap), T(18, full ? Toy.Coral : Gold));
+            AmberFullChip(new Rect(r.x, r.yMax + 6 * s, r.width, 26 * s));
             float mid = r.x + r.width * 0.58f;
             Icon(new Rect(mid, r.y + 6 * s, ic, ic), Art.IconShards, SoftWhite);
             Label(new Rect(mid + ic + 6 * s, r.y, r.width * 0.4f, r.height), _shardText.Get(roost.Shards), T(18, SoftWhite));
         }
+
+        /// <summary>M5: the storage-full warning lives in the HUD too, not only on the result screen (loot over the cap is lost).</summary>
+        void AmberFullChip(Rect r)
+        {
+            bool full = Game.Roost.Amber >= Game.Roost.AmberCap;
+            if (QaMode && Repaint && full != _qaAmberFull) { _qaAmberFull = full; Debug.Log("DW:AMBER-FULL " + (full ? 1 : 0)); }
+            if (!full) return;
+            if (Repaint) { Tinted(r, _chip, Gold); B(13, Ink, TextAnchor.MiddleCenter).Draw(r, TempContent("AMBER STORAGE FULL \u00b7 extra loot is lost"), false, false, false, false); }
+        }
+        bool _qaAmberFull;
 
         void Plate(string title, string sub)
         {
@@ -630,18 +643,40 @@ namespace DinoWorlds.Game
                 var r = new Rect(p.x - 13 * s, p.y - 44 * s, 26 * s, 24 * s);
                 if (Repaint) { Tinted(r, _chip, Toy.LandingColor(grades[i].Rating)); T(14, Ink, TextAnchor.MiddleCenter).Draw(r, TempContent(ShoreNumber(i)), false, false, false, false); }
             }
-            // defense tags: kind + range in tiles (the dashed rings show the reach)
+            // defense tags: kind + range in tiles (the dashed rings show the reach). M5: zoomed far out (phones) the full text
+            // overlapped, so use the short form there and nudge any tag that still collides.
+            bool farOut = _rig.Distance > 44f;
+            _tagRects.Clear();
             foreach (var d in isle.Structures)
             {
                 if (!Rules.IsDefense(d.Kind)) continue;
                 string t;
-                if (!_defLabels.TryGetValue((int)d.Kind, out t)) { t = ShortThreat(d.Kind); _defLabels[(int)d.Kind] = t; }
+                int key = (int)d.Kind + (farOut ? 16 : 0);
+                if (!_defLabels.TryGetValue(key, out t)) { t = ShortThreat(d.Kind); if (farOut) { int dot = t.IndexOf(" \u00b7"); if (dot > 0) t = t.Substring(0, dot); } _defLabels[key] = t; }
                 var p = GuiPoint(Toy.World(d.X * 1000 + d.Size * 500, d.Y * 1000 + d.Size * 500, 2.2f));
                 var st = B(12, Color.white, TextAnchor.MiddleCenter);
                 float w = TextWidth(t, st) + 14 * s;
                 var r = new Rect(p.x - w * 0.5f, p.y - 11 * s, w, 22 * s);
+                for (int guard = 0; guard < 12; guard++)
+                {
+                    bool hit = false;
+                    for (int i = 0; i < _tagRects.Count && !hit; i++) hit = r.Overlaps(_tagRects[i]);
+                    if (!hit) break;
+                    r.y -= 24 * s;   // stack upward until it is clear
+                }
+                _tagRects.Add(r);
                 if (Repaint) { Tinted(r, _chip, d.Kind == StructureKind.FanSpitter ? Toy.RangeFan * 0.8f : d.Kind == StructureKind.BoulderNest ? Toy.RangeBoulder * 0.8f : Toy.Coral); st.Draw(r, TempContent(t), false, false, false, false); }
             }
+            if (QaMode && Repaint) QaLogTags();
+        }
+        readonly List<Rect> _tagRects = new List<Rect>();
+        string _qaTags;
+        void QaLogTags()
+        {
+            int over = 0; float minH = float.MaxValue;
+            for (int i = 0; i < _tagRects.Count; i++) { minH = Mathf.Min(minH, _tagRects[i].height / UiScale); for (int j = i + 1; j < _tagRects.Count; j++) if (_tagRects[i].Overlaps(_tagRects[j])) over++; }
+            string line = "DW:TAGS n=" + _tagRects.Count + " overlap=" + over + " h=" + (_tagRects.Count > 0 ? minH.ToString("0") : "-") + " dist=" + _rig.Distance.ToString("0");
+            if (line != _qaTags) { _qaTags = line; Debug.Log(line); }
         }
 
         void DrawTray(float s)
@@ -735,19 +770,15 @@ namespace DinoWorlds.Game
         {
             var clock = new Rect(Screen.width - 14 * s - 140 * s, 12 * s, 140 * s, 46 * s);
             Panel(clock, _panel);
-            if (Session.Phase == RaidPhase.Result)
             {
-                // QA M2 note 3: the result shows the raid's elapsed time, not what was left
-                Label(new Rect(clock.x + 10 * s, clock.y, clock.width, clock.height), "TIME", B(12, Gold));
-                Label(new Rect(clock.x + 14 * s, clock.y, clock.width - 14 * s, clock.height), _elapsedText.Get(b.Tick / Rules.TickHz), T(24, Color.white, TextAnchor.MiddleCenter));
-            }
-            else
-            {
-                // round up so 0:00 is shown only when the clock has really run out (QA M2 note 3)
+                // M5: elapsed time against the limit in both the battle and the result clock (QA M4 note: one was a countdown, one elapsed)
+                int secs = Mathf.Min(b.Tick, Rules.MaxRaidTicks) / Rules.TickHz;
                 int left = (Mathf.Max(0, Rules.MaxRaidTicks - b.Tick) + Rules.TickHz - 1) / Rules.TickHz;
-                Label(clock, _clockText.Get(left), T(26, left <= 15 ? Toy.Coral : Color.white, TextAnchor.MiddleCenter));
+                Label(new Rect(clock.x + 10 * s, clock.y + 2 * s, clock.width, 16 * s), "TIME", B(11, Gold));
+                Label(new Rect(clock.x, clock.y + 8 * s, clock.width, clock.height - 8 * s), _clockText.Get(secs), T(22, Session.Phase != RaidPhase.Result && left <= 15 ? Toy.Coral : Color.white, TextAnchor.MiddleCenter));
             }
             var dinos = new Rect(clock.x - 10 * s - 170 * s, 12 * s, 170 * s, 46 * s);
+            AmberFullChip(new Rect(dinos.x - 70 * s, dinos.yMax + 6 * s, clock.xMax - dinos.x + 70 * s, 26 * s));
             Panel(dinos, _panel);
             Label(dinos, _dinosText.Get(b.DinosAlive, b.Units.Count), T(19, Toy.BarGood, TextAnchor.MiddleCenter));
             if (Session.Phase == RaidPhase.Battle)
@@ -774,6 +805,7 @@ namespace DinoWorlds.Game
         readonly CachedInt _elapsedText = new CachedInt(v => (v / 60) + ":" + (v % 60).ToString("00"));
         readonly CachedInt _rallyText = new CachedInt(v => "RALLY IN " + v + " s");
 
+        int _qaFocusUntil = -1;
         static string FocusName(StructureKind k)
         {
             switch (k) { case StructureKind.PeckTower: return "PECK TOWER"; case StructureKind.FanSpitter: return "FAN SPITTER"; case StructureKind.BoulderNest: return "BOULDER NEST"; default: return "ROOST HEART"; }
@@ -790,6 +822,7 @@ namespace DinoWorlds.Game
                 // M5 focus fire: the target gets a pulsing gold frame and a FOCUS FIRE tag for the whole window
                 var t = b.Structures[b.RallyTarget];
                 int left = (b.RallyTicksLeft + Rules.TickHz - 1) / Rules.TickHz;
+                if (QaMode && Repaint && _qaFocusUntil != b.RallyUntil) { _qaFocusUntil = b.RallyUntil; Debug.Log("DW:FOCUS-MARKER kind=" + t.Def.Kind + " until=" + b.RallyUntil + " tick=" + b.Tick); }
                 Panel(r, _btnOrange);
                 Label(r, "FOCUS FIRE \u00b7 " + FocusName(t.Def.Kind) + " \u00b7 " + left + " s", T(19, Color.white, TextAnchor.MiddleCenter));
                 var p = GuiPoint(Toy.World(t.CenterX, t.CenterY, 1.2f));
