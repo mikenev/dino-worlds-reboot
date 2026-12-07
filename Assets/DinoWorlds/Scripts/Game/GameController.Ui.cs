@@ -484,7 +484,7 @@ namespace DinoWorlds.Game
         {
             float s = UiScale;
             var roost = Game.Roost;
-            var r = new Rect(Screen.width - 14 * s - 300 * s, (roost.Amber >= roost.AmberCap ? 96 : 70) * s, 300 * s, 196 * s);   // clear of the storage-full chip
+            var r = new Rect(Screen.width - 14 * s - 300 * s, Mathf.Max(70 * s, Mathf.Min((roost.Amber >= roost.AmberCap ? 96 : 70) * s, Screen.height - 162 * s - 196 * s - 4 * s)), 300 * s, 196 * s);   // clear of the storage-full chip, never under the bottom tray (agy 2)
             Panel(r, _panel);
             Label(new Rect(r.x + 16 * s, r.y + 8 * s, r.width, 30 * s), Roost.NameOf(b.Kind), T(22, Gold));
             Label(new Rect(r.x, r.y + 8 * s, r.width - 16 * s, 30 * s), LevelText[Mathf.Clamp(b.Level, 0, 4)], T(18, Color.white, TextAnchor.MiddleRight));
