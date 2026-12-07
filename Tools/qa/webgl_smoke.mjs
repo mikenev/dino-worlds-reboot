@@ -42,6 +42,7 @@ function check(name, ok, detail = '') {
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME || '/usr/bin/google-chrome',
   headless: 'new',
+  protocolTimeout: 300000,   // swiftshader frames after a long battle can stall a CDP call for a minute
   args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--window-size=1280,860'],
   defaultViewport: { width: 1280, height: 860 },
 });
@@ -265,7 +266,7 @@ if (run('desktop')) {
   check('desktop: Driftwood shows a red (risky) ring', [...si.values()].some((v) => v.grade === 'R'), [...si.values()].map((v) => v.n + v.grade).join(' '));
   await shot(ctx, 'hints');
   // M4: the south-shore badges used to sit under the info row; click the lowest one (and badge 9) and expect a 4th craft
-  for (const [want, where] of [['lowest', 'ring'], [9, 'ring'], ['lowest', 'badge'], [9, 'badge'], [1, 'badge']]) {
+  for (const [want, where] of [['lowest', 'ring'], [9, 'ring'], ['lowest', 'badge'], [9, 'badge'], [5, 'badge']]) {   // plan crafts sit on shores 1-3, so the last badge must be a free shore
     const e = [...si.entries()].sort((a, b) => (want === 'lowest' ? b[1].fy - a[1].fy : Math.abs(a[1].n - want) - Math.abs(b[1].n - want)))[0];
     const k = ctx.logs.length;
     const bx = badgePoint(ctx, deployFrom, e[0]);

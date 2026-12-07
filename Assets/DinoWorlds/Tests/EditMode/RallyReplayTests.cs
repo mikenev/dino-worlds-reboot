@@ -147,7 +147,8 @@ namespace DinoWorlds.Tests
             Assert.AreEqual(plain.Outcome, b.Outcome);
         }
 
-        //M5BROWSER
+        [TestCase(0, "short", "148:R:17477,17461", "cd955c3a194981ee", Outcome.LoseTimeUp)]   // M5 desktop click on a Peck Tower (focus fire), WebGL smoke 2026-12-06
+        [TestCase(0, "strong", "115:R:15471,7494", "8b58b04a40a90bcc", Outcome.Win)]         // M5 click on empty land: the no-target fallback sprint, WebGL smoke 2026-12-06
         public void RalliesRecordedInTheBrowserReplayToTheBrowsersHash(int isle, string preset, string log, string hash, Outcome outcome)
         {
             var e = Presets.Find(isle, preset).Value;
