@@ -175,6 +175,7 @@ namespace DinoWorlds.Sim
         public int Facing;             // 0..7, cosmetic hint for the view
         public int KilledBy = -1;      // structure id that dealt the last blow (loss reports)
         public int DeathTick;
+        public bool Rallied;           // M5: inside the Rally Call (focus fire or sprint) until it ends
     }
 
     public sealed class StructureState
@@ -277,6 +278,9 @@ namespace DinoWorlds.Sim
         public bool Replaying { get { return _replay != null; } }
         public bool RallyReady { get { return !Finished && !Replaying && Tick >= RallyReadyTick; } }
         public int RallyCooldownLeft { get { return Math.Max(0, RallyReadyTick - Tick); } }
+        /// <summary>M5: a rally window is open (focus fire on RallyTarget, or a sprint around RallyX/RallyY when RallyTarget is -1).</summary>
+        public bool RallyActive { get { return Tick < RallyUntil; } }
+        public int RallyTicksLeft { get { return Math.Max(0, RallyUntil - Tick); } }
         public bool Rallying { get { return Tick < RallyUntil && RallyTarget >= 0 && Structures[RallyTarget].Alive; } }
 
         readonly int[] _tileStructure;
@@ -369,10 +373,16 @@ namespace DinoWorlds.Sim
             if (Finished) return;
             Events.Clear();
             Tick++;
-            if (Tick == RallyUntil && RallyTarget >= 0)
+            if (Tick == RallyUntil)
             {
-                // the call is over: the flock goes back to choosing its own targets
-                for (int u = 0; u < Units.Count; u++) if (Units[u].Alive && Units[u].Target == RallyTarget) { Units[u].Target = -1; Units[u].RepathWait = 0; }
+                // the call is over: the rallied dinos go back to choosing their own targets
+                for (int u = 0; u < Units.Count; u++)
+                {
+                    var ru = Units[u];
+                    if (!ru.Rallied) continue;
+                    ru.Rallied = false;
+                    if (ru.Alive && RallyTarget >= 0 && ru.Target == RallyTarget) { ru.Target = -1; ru.RepathWait = 0; }
+                }
             }
             if (_replay != null)
                 while (_replayIdx < _replay.Count && _replay[_replayIdx].Tick <= Tick) ApplyInput(_replay[_replayIdx++]);
@@ -438,16 +448,21 @@ namespace DinoWorlds.Sim
         {
             if (Tick < RallyReadyTick) return;                 // a log can't cheat the cooldown
             if (TapRefusal(inp.X, inp.Y) != RallyRefusal.None) return;   // ...or rally from the sea / onto a guarded Heart
-            int target = NearestStructureTo(inp.X, inp.Y);
+            int target = FocusAt(inp.X, inp.Y);          // -1: nothing worth focusing, rally around the point instead
             Inputs.Add(inp);
             RallyTarget = target; RallyX = inp.X; RallyY = inp.Y;
             RallyUntil = Tick + Rules.RallyTicks;
             RallyReadyTick = Tick + Rules.RallyCooldownTicks;
-            Events.Add(new SimEvent { Type = SimEventType.Rally, Source = -1, Target = target, Ax = inp.X, Ay = inp.Y, Bx = Structures[target].CenterX, By = Structures[target].CenterY });
+            int ax = target >= 0 ? Structures[target].CenterX : inp.X, ay = target >= 0 ? Structures[target].CenterY : inp.Y;
+            Events.Add(new SimEvent { Type = SimEventType.Rally, Source = -1, Target = target, Ax = inp.X, Ay = inp.Y, Bx = ax, By = ay });
+            long r2 = (long)Rules.RallyRangeMilli * Rules.RallyRangeMilli;
             for (int u = 0; u < Units.Count; u++)
             {
                 var unit = Units[u];
-                if (unit.Alive && unit.Target != target) { unit.Target = -1; unit.RepathWait = 0; }   // retarget this tick
+                unit.Rallied = false;
+                if (!unit.Alive || !unit.Spawned || Dist2(unit.X, unit.Y, ax, ay) > r2) continue;
+                unit.Rallied = true;
+                if (target >= 0 && unit.Target != target) { unit.Target = -1; unit.RepathWait = 0; }   // switch to the focus this tick
             }
         }
 
@@ -472,10 +487,8 @@ namespace DinoWorlds.Sim
         {
             if (x < 0 || y < 0 || x >= Isle.Width * 1000 || y >= Isle.Height * 1000) return RallyRefusal.OffLand;
             if (Isle.At(x / 1000, y / 1000) == TileKind.Water) return RallyRefusal.OffLand;
-            int target = NearestStructureTo(x, y);
-            if (target < 0) return RallyRefusal.NoTarget;
-            if (target == HeartId && HeartGuarded) return RallyRefusal.HeartGuarded;
-            return RallyRefusal.None;
+            if (FocusAt(x, y) == HeartId && HeartGuarded) return RallyRefusal.HeartGuarded;
+            return RallyRefusal.None;   // M5: a land tap with nothing to focus still rallies around that point
         }
 
         /// <summary>Defenses still to knock out before the Heart answers a rally (0 = open).</summary>
@@ -497,7 +510,22 @@ namespace DinoWorlds.Sim
         public bool HeartGuarded { get { return DefensesBeforeHeartRally > 0; } }
 
         /// <summary>The structure a rally at (x, y) would pull the flock onto (-1: none).</summary>
-        public int RallyTargetAt(int x, int y) { return NearestStructureTo(x, y); }
+        public int RallyTargetAt(int x, int y) { return FocusAt(x, y); }
+
+        /// <summary>M5: the defense or Heart a tap at (x, y) focuses: the nearest one whose edge is within RallyFocusTapMilli (-1: none).</summary>
+        public int FocusAt(int x, int y)
+        {
+            int best = -1; long bestD = long.MaxValue;
+            for (int s = 0; s < Structures.Length; s++)
+            {
+                var st = Structures[s];
+                if (!st.Alive || st.Def.Kind == StructureKind.SpikeHedge) continue;
+                long reach = Rules.RallyFocusTapMilli + st.Def.Size * 500;
+                long d2 = Dist2(x, y, st.CenterX, st.CenterY);
+                if (d2 <= reach * reach && d2 < bestD) { bestD = d2; best = s; }
+            }
+            return best;
+        }
 
         int NearestStructureTo(int x, int y)
         {
@@ -642,7 +670,7 @@ namespace DinoWorlds.Sim
 
         int ChooseTarget(Unit unit)
         {
-            if (Rallying) return RallyTarget;
+            if (unit.Rallied && Rallying) return RallyTarget;
             var pref = unit.Stats.Pref;
             int best = -1; long bestD = long.MaxValue;
             for (int pass = 0; pass < 2 && best < 0; pass++)
@@ -725,7 +753,7 @@ namespace DinoWorlds.Sim
                     return;
                 }
                 int segLen = (nx != cx && ny != cy) ? 1414 : 1000;
-                unit.SegProg += Tick < RallyUntil ? stats.Speed * Rules.RallySpeedPct / 100 : stats.Speed;
+                unit.SegProg += unit.Rallied && Tick < RallyUntil ? stats.Speed * Rules.RallySpeedPct / 100 : stats.Speed;
                 if (unit.SegProg >= segLen)
                 {
                     unit.SegProg -= segLen;
@@ -761,7 +789,9 @@ namespace DinoWorlds.Sim
             {
                 unit.Cooldown = stats.Cooldown;
                 Events.Add(new SimEvent { Type = stats.Range > 0 ? SimEventType.DinoSpit : SimEventType.DinoStrike, Source = unit.Id, Target = unit.Target, Ax = unit.X, Ay = unit.Y, Bx = tgt.CenterX, By = tgt.CenterY });
-                DamageStructure(unit.Target, stats.Damage * stats.StructureDamagePct / 100);
+                int dmg = stats.Damage * stats.StructureDamagePct / 100;
+                if (unit.Rallied && Rallying && unit.Target == RallyTarget) dmg = dmg * (100 + Rules.RallyFocusDamagePct) / 100;   // M5 focus fire
+                DamageStructure(unit.Target, dmg);
             }
         }
 
@@ -787,7 +817,7 @@ namespace DinoWorlds.Sim
             foreach (var u in Units)
             {
                 h.Add(u.Id); h.Add((int)u.Kind); h.Add(u.Level); h.Add(u.Hp); h.Add(u.X); h.Add(u.Y); h.Add(u.Tile);
-                h.Add(u.Target); h.Add(u.PathIdx); h.Add(u.SegProg); h.Add(u.Cooldown); h.Add(u.Alive ? 1 : 0); h.Add(u.Spawned ? 1 : 0);
+                h.Add(u.Target); h.Add(u.PathIdx); h.Add(u.SegProg); h.Add(u.Cooldown); h.Add(u.Alive ? 1 : 0); h.Add(u.Spawned ? 1 : 0); if (u.Rallied) h.Add(7);
             }
             foreach (var s in Structures) { h.Add(s.Hp); h.Add(s.Cooldown); }
             foreach (var b in Boulders) { h.Add(b.Source); h.Add(b.Target); h.Add(b.ImpactTick); h.Add(b.X); h.Add(b.Y); }

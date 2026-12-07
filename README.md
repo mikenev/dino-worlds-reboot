@@ -5,6 +5,22 @@ Deploy landing craft on the shore, press Start, and steer the fight with a Rally
 
 Engine: **Unity 6000.3.26f1**, WebGL target, built-in render pipeline, legacy Input Manager.
 
+## M5: focus fire
+
+- **Rally Call is focus fire.** Tap or click a Peck Tower, Fan Spitter, Boulder Nest or the Roost Heart (or within 2 tiles of it).
+  Every dino within 12 tiles of that target (`Rules.RallyRangeMilli`) switches to it, sprints at x1.2 and stays on it for the whole
+  5 s window (`Rules.RallyTicks`), hitting it 50% harder (`Rules.RallyFocusDamagePct`). If the tower falls early, they pick targets
+  again. The target gets a gold frame and a FOCUS FIRE tag, and the rally pill counts the window down. The cooldown is still
+  30 s. The Heart is still guarded until half the defenses are down, and a tap on the sea or off the isle is refused without spending
+  the cooldown. A land tap with nothing to focus rallies around that point: dinos within 12 tiles sprint but keep their own targets.
+  Inputs stay tick-stamped in `Battle.Inputs` and replay to the same hash; rallied dinos are part of the hash.
+- **Balance** (`Balance.HeartRally`, full flocks, seed 777, 400 plans): win rate without a rally / with a Heart rally whenever ready:
+  Driftwood 63 / 64%, Coral 47 / 44%, Pinecrest 28 / 23%, Caldera 19 / 24% (M4 62 / 42 / 19 / 18, M3 87 / 93 / 57 / 36).
+  The damage bonus is 50%, not the planned 15%: 15% moved nothing (62 / 43 / 18 / 20). No losing preset flips to a win.
+- **HUD.** The clock shows elapsed time against the limit ("1:23 / 2:30") in the battle and on the result screen. A full Amber store
+  shows "AMBER STORAGE FULL" under the wallet (home, map, deploy) and in the battle HUD. Tower tags use a short form when zoomed out
+  and stack upward instead of overlapping. A click or tap on a shore number badge places a craft.
+
 ## M4: polish pass
 
 - **Rally Call toned down.** It is ready 10 s after landing, lasts 4 s at x1.2 and recharges for 30 s (`Rules.Rally*`).
@@ -97,7 +113,7 @@ Engine: **Unity 6000.3.26f1**, WebGL target, built-in render pipeline, legacy In
 | Add dino | `1`-`4` or the card `+` | Tap card / `+` |
 | Undo dino / pull craft | Backspace / Delete, or `-` | `-` |
 | Start | Space, Enter or **START** (refusals shake START and explain why) | Tap **START** |
-| Rally Call (mid-battle) | Click a defense or structure, or `E` for the Roost Heart once half its defenses are down; sea clicks are ignored | Tap a target |
+| Rally Call, focus fire (mid-battle) | Click a tower, or `E` for the Roost Heart once half its defenses are down; sea clicks are ignored; empty land sprints around the point | Tap a target |
 | Pause / spectate speed | P or Esc / F (x1, x2; resets to x1 each raid) | Pause and x2 buttons |
 | Leave deployment | `H` / Esc / **HOME**, then press again to confirm | Tap **HOME** twice |
 | Result | `R` retry, `H` / Esc home (Space/Enter are ignored so mashing can't skip it) | **RETRY** / **HOME** |

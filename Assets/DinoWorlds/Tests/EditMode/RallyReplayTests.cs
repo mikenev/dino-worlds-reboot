@@ -85,7 +85,9 @@ namespace DinoWorlds.Tests
             b.Step();
             Assert.AreEqual(id, b.RallyTarget);
             Assert.IsTrue(b.Rallying);
-            foreach (var u in b.Units) if (u.Alive) Assert.AreEqual(id, u.Target, "unit " + u.Id + " answers the call");
+            int answered = 0;
+            foreach (var u in b.Units) if (u.Alive && u.Rallied) { Assert.AreEqual(id, u.Target, "unit " + u.Id + " answers the call"); answered++; }
+            Assert.Greater(answered, 0);
             b.RunToEnd();
             Assert.AreNotEqual(plain.StateHash(), b.StateHash());
         }
@@ -145,9 +147,10 @@ namespace DinoWorlds.Tests
             Assert.AreEqual(plain.Outcome, b.Outcome);
         }
 
-        [TestCase(0, "short", "147:R:17477,17461", "1b0d8925b56ecbd5", Outcome.LoseWipedOut)]   // M4 desktop click on a Peck Tower, WebGL smoke 2026-12-06
-        [TestCase(0, "short", "152:R:17477,17461", "13966aa08846b149", Outcome.LoseWipedOut)]   // same click, an earlier run (browser tick differs)
-        [TestCase(0, "strong", "221:R:17497,17497", "f1f8c39a6e69669f", Outcome.Win)]            // M4 phone tap on a Peck Tower
+        [TestCase(0, "short", "146:R:17477,17461", "636e84a7758863d7", Outcome.LoseTimeUp)]   // same click, an earlier run (browser tick differs)
+        [TestCase(0, "strong", "122:R:15471,7494", "964c2786576a810c", Outcome.Win)]         // same fallback tap, an earlier run
+        [TestCase(0, "short", "148:R:17477,17461", "cd955c3a194981ee", Outcome.LoseTimeUp)]   // M5 desktop click on a Peck Tower (focus fire), WebGL smoke 2026-12-06
+        [TestCase(0, "strong", "115:R:15471,7494", "8b58b04a40a90bcc", Outcome.Win)]         // M5 click on empty land: the no-target fallback sprint, WebGL smoke 2026-12-06
         public void RalliesRecordedInTheBrowserReplayToTheBrowsersHash(int isle, string preset, string log, string hash, Outcome outcome)
         {
             var e = Presets.Find(isle, preset).Value;

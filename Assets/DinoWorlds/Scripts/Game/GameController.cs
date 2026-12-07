@@ -572,10 +572,10 @@ namespace DinoWorlds.Game
                         var to = Toy.World(e.Bx, e.By);
                         _fx.Ring(at, 1.2f, Gold, 0.5f);
                         _fx.Ring(to, 2.4f, Gold, 0.8f);
-                        if (e.Target < _structureViews.Count) _structureViews[e.Target].Punch();
+                        if (e.Target >= 0 && e.Target < _structureViews.Count) _structureViews[e.Target].Punch();   // M5: Target -1 = no focus, a sprint around the tap
                         Sfx(Sound.TRexCall, 0.2f, 1f);
                         _rig.Shake(0.35f);
-                        if (QaMode) Debug.Log("DW:RALLY tick=" + b.Tick + " at=" + e.Ax + "," + e.Ay + " target=" + e.Target + " kind=" + b.Structures[e.Target].Def.Kind + " inputs=" + InputLog.Format(b.Inputs));
+                        if (QaMode) Debug.Log("DW:RALLY tick=" + b.Tick + " at=" + e.Ax + "," + e.Ay + " target=" + e.Target + " kind=" + (e.Target >= 0 ? b.Structures[e.Target].Def.Kind.ToString() : "None") + " inputs=" + InputLog.Format(b.Inputs));
                         break;
                     }
                     case SimEventType.DinoDown:
@@ -680,7 +680,8 @@ namespace DinoWorlds.Game
                 float ringLow = GuiPoint(Toy.TileCenter(sl.X, sl.Y) + new Vector3(0, 0, -SlotTapRadius)).y;
                 Debug.Log("DW:SLOT " + i + " " + (p.x / Screen.width).ToString("0.0000", CultureInfo.InvariantCulture) + " " + (p.y / Screen.height).ToString("0.0000", CultureInfo.InvariantCulture)
                           + " n=" + Session.Isle.ShoreNumber(i) + " grade=" + Session.Isle.Info.Landings[i] + " low=" + (ringLow / Screen.height).ToString("0.0000", CultureInfo.InvariantCulture)
-                          + " info=" + (DeployInfoRowTop(UiScale) / Screen.height).ToString("0.0000", CultureInfo.InvariantCulture));
+                          + " info=" + (DeployInfoRowTop(UiScale) / Screen.height).ToString("0.0000", CultureInfo.InvariantCulture)
+                          + " badge=" + (p.x / Screen.width).ToString("0.0000", CultureInfo.InvariantCulture) + "," + ((p.y - 32f * UiScale) / Screen.height).ToString("0.0000", CultureInfo.InvariantCulture));
             }
         }
 
@@ -709,6 +710,20 @@ namespace DinoWorlds.Game
                     if (d < best) { best = d; sea = new Vector2(fx, fy); }
                 }
             if (best < float.MaxValue) Debug.Log("DW:SEA " + F(sea.x) + " " + F(sea.y));
+            // open land with nothing to focus (M5 fallback rally), near the middle of the screen
+            float bl = float.MaxValue; Vector2 land = Vector2.zero;
+            for (int y = 1; y < isle.Height - 1; y++)
+                for (int x = 1; x < isle.Width - 1; x++)
+                {
+                    if (isle.At(x, y) == TileKind.Water) continue;
+                    if (battle.FocusAt(x * 1000 + 500, y * 1000 + 500) >= 0) continue;
+                    var p = GuiPoint(Toy.TileCenter(x, y));
+                    float fx = p.x / Screen.width, fy = p.y / Screen.height;
+                    if (fx < 0.1f || fx > 0.9f || fy < 0.15f || fy > 0.7f) continue;
+                    float d = Mathf.Abs(fx - 0.5f) + Mathf.Abs(fy - 0.45f);
+                    if (d < bl) { bl = d; land = new Vector2(fx, fy); }
+                }
+            if (bl < float.MaxValue) Debug.Log("DW:LAND " + F(land.x) + " " + F(land.y));
         }
 
         void QaLogs()
