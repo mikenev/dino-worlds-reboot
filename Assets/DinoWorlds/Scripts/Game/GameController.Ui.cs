@@ -484,7 +484,7 @@ namespace DinoWorlds.Game
         {
             float s = UiScale;
             var roost = Game.Roost;
-            var r = new Rect(Screen.width - 14 * s - 300 * s, 70 * s, 300 * s, 196 * s);
+            var r = new Rect(Screen.width - 14 * s - 300 * s, (roost.Amber >= roost.AmberCap ? 96 : 70) * s, 300 * s, 196 * s);   // clear of the storage-full chip
             Panel(r, _panel);
             Label(new Rect(r.x + 16 * s, r.y + 8 * s, r.width, 30 * s), Roost.NameOf(b.Kind), T(22, Gold));
             Label(new Rect(r.x, r.y + 8 * s, r.width - 16 * s, 30 * s), LevelText[Mathf.Clamp(b.Level, 0, 4)], T(18, Color.white, TextAnchor.MiddleRight));
@@ -778,7 +778,7 @@ namespace DinoWorlds.Game
                 Label(new Rect(clock.x, clock.y + 8 * s, clock.width, clock.height - 8 * s), _clockText.Get(secs), T(22, Session.Phase != RaidPhase.Result && left <= 15 ? Toy.Coral : Color.white, TextAnchor.MiddleCenter));
             }
             var dinos = new Rect(clock.x - 10 * s - 170 * s, 12 * s, 170 * s, 46 * s);
-            AmberFullChip(new Rect(dinos.x - 70 * s, dinos.yMax + 6 * s, clock.xMax - dinos.x + 70 * s, 26 * s));
+            AmberFullChip(new Rect(dinos.xMax - 300 * s, dinos.yMax + 6 * s, 300 * s, 26 * s));
             Panel(dinos, _panel);
             Label(dinos, _dinosText.Get(b.DinosAlive, b.Units.Count), T(19, Toy.BarGood, TextAnchor.MiddleCenter));
             if (Session.Phase == RaidPhase.Battle)

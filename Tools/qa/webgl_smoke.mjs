@@ -271,6 +271,7 @@ if (run('desktop')) {
     const bx = badgePoint(ctx, deployFrom, e[0]);
     if (where === 'badge') await click(ctx, bx.fx, bx.fy); else await click(ctx, e[1].fx, e[1].fy);   // real puppeteer mouse down/up
     const got = await waitLog(ctx, /^DW:UI raid\.craft3 /, 4000, k);
+    if (!got) console.log('  debug: ' + ctx.logs.slice(k).slice(-12).join(' || '));
     check(`desktop: a real mouse click on ${where === 'badge' ? 'the number badge of' : 'the ring of'} shore ${e[1].n} (${want}) places a craft`, !!got, `slot${e[0]} at ${where === 'badge' ? bx.fx + ',' + bx.fy : e[1].fx + ',' + e[1].fy}`);
     await sleep(300);
     if (got) { await button(ctx, 'raid.pull'); await sleep(500); }

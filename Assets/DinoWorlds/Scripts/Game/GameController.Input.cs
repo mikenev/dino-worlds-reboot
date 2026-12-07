@@ -230,8 +230,12 @@ namespace DinoWorlds.Game
             var p = GroundPoint(screen);
             int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.z);
             // M5: the number badge floats above its ring, so a click on the badge itself places the craft too
-            int slot = BadgeAt(new Vector2(screen.x, Screen.height - screen.y));
-            if (slot < 0) slot = NearestSlot(p, SlotTapWorldRadius());
+            // ...but badges overlap the ring above them, so whichever centre (ring or badge) is nearer the click wins
+            var gui = new Vector2(screen.x, Screen.height - screen.y);
+            int slot = NearestSlot(p, SlotTapWorldRadius());
+            float ringD = slot >= 0 ? (SlotScreenPoint(slot) - gui).sqrMagnitude : float.MaxValue;
+            int bSlot = BadgeAt(gui, out float badgeD);
+            if (bSlot >= 0 && badgeD < ringD) slot = bSlot;
             if (slot < 0)
             {
                 if (Session.Isle.InBounds(x, y) && Session.Isle.At(x, y) != TileKind.Water) Toast("Landing craft can only beach on the glowing shore rings.");
@@ -255,9 +259,9 @@ namespace DinoWorlds.Game
         }
 
         /// <summary>The open shore slot whose number badge contains a GUI-space point (top-left origin), else -1.</summary>
-        int BadgeAt(Vector2 gui)
+        int BadgeAt(Vector2 gui, out float bestD)
         {
-            float s = UiScale; int best = -1; float bestD = float.MaxValue;
+            float s = UiScale; int best = -1; bestD = float.MaxValue;
             for (int i = 0; i < Session.Isle.ShoreSlots.Length; i++)
             {
                 if (Session.Plan.CraftAt(i) >= 0) continue;
